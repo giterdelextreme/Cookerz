@@ -5,6 +5,7 @@ import SwiftUI
 ///
 /// Ingredients mentioned in steps are linked both ways: a blue mention in a step scrolls to
 /// the ingredient; a blue ingredient name scrolls to the step(s) using it.
+/// Durations in steps ("3 minutes") are orange and come with a clock button that starts a timer.
 struct RecipeDetailView: View {
     let id: UUID
 
@@ -158,7 +159,13 @@ struct RecipeDetailView: View {
                                     .font(.headline)
                                     .foregroundStyle(.tint)
                                     .monospacedDigit()
-                                stepText(step, index: index, in: shown, proxy: proxy)
+                                VStack(alignment: .leading, spacing: 8) {
+                                    stepText(step, index: index, in: shown, proxy: proxy)
+                                    let durations = IngredientMentions.durations(in: step)
+                                    if !durations.isEmpty {
+                                        StepTimerButtons(recipe: shown, stepIndex: index, durations: durations)
+                                    }
+                                }
                             }
                             .id(DetailAnchor.step(index))
                             .listRowBackground(rowBackground(.step(index)))
@@ -174,6 +181,10 @@ struct RecipeDetailView: View {
             }
             // Step mentions are links with an internal URL; everything else (Source) opens normally.
             .environment(\.openURL, OpenURLAction { url in
+                if let (step, slot) = TimerLink.parse(url) {
+                    toggleTimer(step: step, slot: slot, in: shown)
+                    return .handled
+                }
                 guard let (step, refs) = IngredientLink.parse(url) else { return .systemAction }
                 if refs.count == 1 {
                     jump(to: .ingredient(refs[0]), proxy: proxy)
@@ -235,6 +246,17 @@ struct RecipeDetailView: View {
                     .presentationCompactAdaptation(.popover)
                 }
         }
+    }
+
+    /// Tapping a duration in a step: same as its clock button.
+    private func toggleTimer(step: Int, slot: Int, in recipe: Recipe) {
+        guard recipe.steps.indices.contains(step) else { return }
+        let durations = IngredientMentions.durations(in: recipe.steps[step])
+        guard durations.indices.contains(slot) else { return }
+        model.timers.toggle(
+            recipeID: recipe.id, recipeTitle: recipe.title, stepIndex: step, slot: slot,
+            label: durations[slot].text, seconds: durations[slot].duration.seconds
+        )
     }
 
     private func jump(to anchor: DetailAnchor, proxy: ScrollViewProxy) {
@@ -304,9 +326,10 @@ struct RecipeDetailView: View {
         return line
     }
 
-    /// Step text with mentions turned into blue links (markup removed).
+    /// Step text with mentions turned into blue links and durations into orange ones (markup removed).
     private static func stepText(_ step: String, step index: Int, groups: [IngredientGroup]) -> AttributedString {
         var result = AttributedString()
+        var timerSlot = 0
         for segment in IngredientMentions.segments(in: step, groups: groups) {
             switch segment {
             case .text(let text):
@@ -316,6 +339,12 @@ struct RecipeDetailView: View {
                 mention.link = IngredientLink.url(for: refs, step: index)
                 mention.foregroundColor = .blue
                 result += mention
+            case .timer(let text, _):
+                var duration = AttributedString(text)
+                duration.link = TimerLink.url(step: index, slot: timerSlot)
+                duration.foregroundColor = .orange
+                result += duration
+                timerSlot += 1
             }
         }
         return result
@@ -416,6 +445,130 @@ private enum IngredientLink {
             return parts.count == 2 ? IngredientRef(group: parts[0], index: parts[1]) : nil
         }
         return refs.isEmpty ? nil : (step, refs)
+    }
+}
+
+/// Internal URL carried by step durations: `cookerz-timer://start?step=2&slot=0`.
+private enum TimerLink {
+    static let scheme = "cookerz-timer"
+
+    static func url(step: Int, slot: Int) -> URL? {
+        var components = URLComponents()
+        components.scheme = scheme
+        components.host = "start"
+        components.queryItems = [
+            URLQueryItem(name: "step", value: String(step)),
+            URLQueryItem(name: "slot", value: String(slot)),
+        ]
+        return components.url
+    }
+
+    /// The step index and duration slot of a timer URL; `nil` for any other URL.
+    static func parse(_ url: URL) -> (step: Int, slot: Int)? {
+        guard url.scheme == scheme,
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              let step = items.first(where: { $0.name == "step" })?.value.flatMap({ Int($0) }),
+              let slot = items.first(where: { $0.name == "slot" })?.value.flatMap({ Int($0) }) else { return nil }
+        return (step, slot)
+    }
+}
+
+/// One clock button per duration of a step.
+private struct StepTimerButtons: View {
+    let recipe: Recipe
+    let stepIndex: Int
+    let durations: [(text: String, duration: StepDuration)]
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(durations.indices, id: \.self) { slot in
+                StepTimerButton(
+                    recipe: recipe, stepIndex: stepIndex, slot: slot,
+                    text: durations[slot].text, duration: durations[slot].duration
+                )
+            }
+        }
+    }
+}
+
+/// Clock capsule of one duration: "⏱ 3 min" → tap starts; while running it counts down and a
+/// tap pauses (tap again resumes); once finished it rings ("Done") and a tap dismisses it.
+private struct StepTimerButton: View {
+    let recipe: Recipe
+    let stepIndex: Int
+    let slot: Int
+    let text: String
+    let duration: StepDuration
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let timers = model.timers
+        let timer = timers.timer(recipeID: recipe.id, stepIndex: stepIndex, slot: slot)
+        Button {
+            timers.toggle(recipeID: recipe.id, recipeTitle: recipe.title, stepIndex: stepIndex, slot: slot,
+                          label: text, seconds: duration.seconds)
+        } label: {
+            label(for: timer)
+        }
+        .buttonStyle(.borderless)
+        .contextMenu {
+            if let timer {
+                Button("Restart", systemImage: "arrow.counterclockwise") { timers.restart(timer.id) }
+                Button("Start Another", systemImage: "plus") { start() }
+                Button("Cancel Timer", systemImage: "xmark", role: .destructive) { timers.remove(timer.id) }
+            } else {
+                Button("Start Timer", systemImage: "timer") { start() }
+            }
+        }
+        .accessibilityLabel(accessibilityLabel(for: timer))
+    }
+
+    private func start() {
+        model.timers.start(recipeID: recipe.id, recipeTitle: recipe.title, stepIndex: stepIndex, slot: slot,
+                           label: text, seconds: duration.seconds)
+    }
+
+    @ViewBuilder
+    private func label(for timer: CookingTimer?) -> some View {
+        HStack(spacing: 5) {
+            switch timer?.state {
+            case nil:
+                Image(systemName: "timer")
+                Text(StepDurations.label(for: duration))
+            case .running(let ends)?:
+                Image(systemName: "timer")
+                Text(timerInterval: Date.now...max(Date.now, ends), countsDown: true)
+                Image(systemName: "pause.fill")
+                    .font(.caption2)
+            case .paused(let remaining)?:
+                Image(systemName: "timer")
+                Text(CookingTimer.clock(remaining))
+                Image(systemName: "play.fill")
+                    .font(.caption2)
+            case .finished?:
+                Image(systemName: "bell.fill")
+                    .symbolEffect(.wiggle, options: .repeating)
+                Text("Done")
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .monospacedDigit()
+        .foregroundStyle(timer?.isFinished == true ? Color.white : Color.orange)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(timer?.isFinished == true ? Color.orange : Color.orange.opacity(0.15)))
+        .contentShape(Capsule())
+    }
+
+    private func accessibilityLabel(for timer: CookingTimer?) -> String {
+        let length = StepDurations.label(for: duration)
+        switch timer?.state {
+        case nil: return String(localized: "Start \(length) timer")
+        case .running?: return String(localized: "\(length) timer running, double-tap to pause")
+        case .paused?: return String(localized: "\(length) timer paused, double-tap to resume")
+        case .finished?: return String(localized: "\(length) timer done, double-tap to dismiss")
+        }
     }
 }
 

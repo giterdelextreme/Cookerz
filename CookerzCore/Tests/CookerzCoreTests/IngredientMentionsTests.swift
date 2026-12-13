@@ -164,4 +164,41 @@ struct IngredientMentionsTests {
         #expect(IngredientMentions.plainText("Heat @{olive oil}, add @{Sauce/butter} and @salt; mail a@b.ch @@") ==
                 "Heat olive oil, add butter and salt; mail a@b.ch @")
     }
+    // MARK: Timers
+
+    @Test func automaticDurationsBecomeTimers() {
+        #expect(segments("Cook the spaghetti for 10 minutes, then add butter.") == [
+            .text("Cook the "), .mention(text: "spaghetti", refs: [Self.spaghetti]),
+            .text(" for "), .timer(text: "10 minutes", duration: StepDuration(seconds: 600)),
+            .text(", then add "), .mention(text: "butter", refs: [Self.pastaButter, Self.sauceButter]), .text("."),
+        ])
+    }
+
+    @Test func timerMarkup() {
+        #expect(segments("Simmer for ~{3 minutes}.") == [
+            .text("Simmer for "), .timer(text: "3 minutes", duration: StepDuration(seconds: 180)), .text("."),
+        ])
+        #expect(segments("Cook ~{6 to 7 minutes} per side") == [
+            .text("Cook "), .timer(text: "6 to 7 minutes", duration: StepDuration(seconds: 360, upperSeconds: 420)),
+            .text(" per side"),
+        ])
+    }
+
+    @Test func timerMarkupThatIsNotADurationIsPlainText() {
+        #expect(segments("Wait ~{until golden}.") == [.text("Wait until golden.")])
+    }
+
+    @Test func doubleTildeIsALiteralTilde() {
+        #expect(segments("About ~~ half, ~ more") == [.text("About ~ half, ~ more")])
+    }
+
+    @Test func twoTimersInOneStep() {
+        let durations = IngredientMentions.durations(in: "Brown ~{2 minutes}, then simmer for 1 h 30.")
+        #expect(durations.map(\.text) == ["2 minutes", "1 h 30"])
+        #expect(durations.map(\.duration.seconds) == [120, 5400])
+    }
+
+    @Test func plainTextRemovesTimerMarkup() {
+        #expect(IngredientMentions.plainText("Simmer ~{3 minutes} ~~") == "Simmer 3 minutes ~")
+    }
 }

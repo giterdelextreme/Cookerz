@@ -46,6 +46,7 @@ extension RecipeImport {
           - When the same name exists in more than one group, add the group name and a slash: @{Sauce/butter}, @{Chicken/butter}. Use this only for names that appear in several groups.
         - Write the markup where the ingredient's name would naturally be in the sentence. Do not add quantities in the steps unless the source splits an ingredient ("half of the @{sugar}").
         - A finished sub-recipe mentioned in a step ("pour the sauce over the chicken") is plain text, not markup.
+        - Mark every duration of a cooking action (cooking, simmering, baking, resting, chilling...) with a tilde and braces, keeping the words of the source: ~{3 minutes}, ~{1 h 30}, ~{10 to 15 minutes}, ~{une demi-heure}. The app turns each one into a timer. Do not mark times of day, ages, dates, or temperatures.
 
         ## General
         - Keep the language of the source recipe.
@@ -86,10 +87,10 @@ extension RecipeImport {
           ],
           "steps": [
             "Season the @{chicken breasts} with @{salt} and @{pepper}.",
-            "Heat the @{olive oil} and the @{Chicken/butter} in a large pan and cook the @{chicken breasts} for 6 to 7 minutes per side. Keep warm.",
-            "In the same pan, melt the @{Sauce/butter} and soften the @{shallot} for 2 minutes.",
-            "Add the @{mushrooms} and cook until golden, about 5 minutes.",
-            "Deglaze with the @{white wine}, stir in the @{cream} and simmer for 3 minutes.",
+            "Heat the @{olive oil} and the @{Chicken/butter} in a large pan and cook the @{chicken breasts} for ~{6 to 7 minutes} per side. Keep warm.",
+            "In the same pan, melt the @{Sauce/butter} and soften the @{shallot} for ~{2 minutes}.",
+            "Add the @{mushrooms} and cook until golden, about ~{5 minutes}.",
+            "Deglaze with the @{white wine}, stir in the @{cream} and simmer for ~{3 minutes}.",
             "Slice the chicken, pour the sauce over it and sprinkle with @{parsley}."
           ]
         }
@@ -133,10 +134,10 @@ extension RecipeImport {
           ],
           "steps": [
             "Season the @{chicken breasts} with @{salt} and @{pepper}.",
-            "Heat the @{olive oil} and the @{Chicken/butter} in a large pan and cook the @{chicken breasts} for 6 to 7 minutes per side. Keep warm.",
-            "In the same pan, melt the @{Sauce/butter} and soften the @{shallot} for 2 minutes.",
-            "Add the @{mushrooms} and cook until golden, about 5 minutes.",
-            "Deglaze with the @{white wine}, stir in the @{cream} and simmer for 3 minutes.",
+            "Heat the @{olive oil} and the @{Chicken/butter} in a large pan and cook the @{chicken breasts} for ~{6 to 7 minutes} per side. Keep warm.",
+            "In the same pan, melt the @{Sauce/butter} and soften the @{shallot} for ~{2 minutes}.",
+            "Add the @{mushrooms} and cook until golden, about ~{5 minutes}.",
+            "Deglaze with the @{white wine}, stir in the @{cream} and simmer for ~{3 minutes}.",
             "Slice the chicken, pour the sauce over it and sprinkle with @{parsley}."
           ]
         }

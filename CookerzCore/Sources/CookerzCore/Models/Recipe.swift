@@ -49,7 +49,7 @@ public struct Recipe: Codable, Sendable, Hashable, Identifiable {
     /// Ingredients organised by part ("Dish", "Sauce"…). Single-part recipes have one unnamed group.
     public var ingredientGroups: [IngredientGroup]
     /// Steps in cooking order. May contain ingredient markup (`@flour`, `@{olive oil}`,
-    /// `@{Sauce/butter}`), see `IngredientMentions`.
+    /// `@{Sauce/butter}`) and timer markup (`~{3 minutes}`), see `IngredientMentions`.
     public var steps: [String]
     public var prepMinutes: Int?
     public var cookMinutes: Int?

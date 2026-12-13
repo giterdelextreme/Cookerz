@@ -7,12 +7,15 @@
 
 import SwiftUI
 
-/// Root view: the recipe list plus app-wide error alerts.
+/// Root view: the recipe list, the cooking timer tray, and app-wide error alerts.
 struct ContentView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         RecipeListView()
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                TimerTray()
+            }
             .alert("Something Went Wrong", isPresented: Binding(
                 get: { model.errorMessage != nil },
                 set: { if !$0 { model.errorMessage = nil } }

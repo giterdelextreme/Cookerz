@@ -11,17 +11,23 @@ public struct IngredientRef: Hashable, Sendable, Codable {
     }
 }
 
-/// A piece of a step's text: plain text, or an ingredient mention.
+/// A piece of a step's text: plain text, an ingredient mention, or a cooking duration.
 public enum StepSegment: Hashable, Sendable {
     case text(String)
     /// `text` is what the step shows. `refs` lists every ingredient the mention can mean,
     /// several when the same name exists in more than one group ("butter" in Dish and Sauce).
     case mention(text: String, refs: [IngredientRef])
+    /// A duration the reader can start a timer for ("3 minutes", "1 h 30"); `text` is what the step shows.
+    case timer(text: String, duration: StepDuration)
 }
 
-/// Finds ingredient mentions in step text.
+/// Finds ingredient mentions and cooking durations in step text.
 ///
-/// Two sources, both always active:
+/// Durations: `~{3 minutes}` marks one explicitly (`~~` is a literal `~`; markup that is not a
+/// duration shows as plain text), and durations in the rest of the text are detected
+/// automatically, see `StepDurations`.
+///
+/// Ingredients come from two sources, both always active:
 /// 1. **Markup** written by the user:
 ///    - `@flour`: a single word (letters, digits, `-`).
 ///    - `@{olive oil}`: any name, including spaces.
@@ -41,13 +47,29 @@ public enum IngredientMentions {
         for token in tokenize(step) {
             switch token {
             case .text(let text):
-                result += automaticSegments(in: text, candidates: candidates)
+                // Durations first; ingredient names are matched in the text around them.
+                var cursor = text.startIndex
+                for (range, duration) in StepDurations.matches(in: text) {
+                    result += automaticSegments(in: String(text[cursor..<range.lowerBound]), candidates: candidates)
+                    result.append(.timer(text: String(text[range]), duration: duration))
+                    cursor = range.upperBound
+                }
+                result += automaticSegments(in: String(text[cursor...]), candidates: candidates)
             case let .markup(display, group, name):
                 let refs = resolve(name: name, group: group, in: groups)
                 result.append(refs.isEmpty ? .text(display) : .mention(text: display, refs: refs))
+            case let .timer(display, duration):
+                result.append(.timer(text: display, duration: duration))
             }
         }
         return merged(result)
+    }
+
+    /// The durations of a step, in order (each one gets a timer button).
+    public static func durations(in step: String) -> [(text: String, duration: StepDuration)] {
+        segments(in: step, groups: []).compactMap { segment in
+            if case let .timer(text, duration) = segment { (text, duration) } else { nil }
+        }
     }
 
     /// For every mentioned ingredient, the indices of the steps that mention it (ascending, no duplicates).
@@ -87,6 +109,7 @@ public enum IngredientMentions {
             switch token {
             case .text(let text): text
             case .markup(let display, _, _): display
+            case .timer(let display, _): display
             }
         }.joined()
     }
@@ -97,6 +120,8 @@ public enum IngredientMentions {
         case text(String)
         /// `group` is `nil` when the markup has no `Group/` prefix; `""` addresses the unnamed group.
         case markup(display: String, group: String?, name: String)
+        /// `~{3 minutes}` whose content is a duration.
+        case timer(display: String, duration: StepDuration)
     }
 
     static func tokenize(_ step: String) -> [Token] {
@@ -113,6 +138,27 @@ public enum IngredientMentions {
         while i < step.endIndex {
             let character = step[i]
             let next = step.index(after: i)
+            // "~~" → literal "~"; "~{3 minutes}" → timer (plain text when it is not a duration).
+            if character == "~", next < step.endIndex {
+                if step[next] == "~" {
+                    buffer.append("~")
+                    previous = "~"
+                    i = step.index(after: next)
+                    continue
+                }
+                if step[next] == "{", let close = step[next...].firstIndex(of: "}") {
+                    let inner = String(step[step.index(after: next)..<close]).trimmingCharacters(in: .whitespaces)
+                    if let duration = StepDurations.parse(inner) {
+                        flush()
+                        tokens.append(.timer(display: inner, duration: duration))
+                    } else {
+                        buffer += inner
+                    }
+                    previous = "}"
+                    i = step.index(after: close)
+                    continue
+                }
+            }
             guard character == "@", next < step.endIndex else {
                 buffer.append(character)
                 previous = character

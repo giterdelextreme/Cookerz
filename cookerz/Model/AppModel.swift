@@ -20,11 +20,15 @@ final class AppModel {
 
     @ObservationIgnored let library: RecipeLibrary?
     @ObservationIgnored let thumbnails = ThumbnailCache()
+    /// Cooking timers started from recipe steps, shown app-wide in the timer tray.
+    let timers: CookingTimers
 
     @ObservationIgnored private let signposter = OSSignposter(subsystem: "alan.cookerz", category: "Performance")
 
-    init(library: RecipeLibrary?) {
+    init(library: RecipeLibrary?, timers: CookingTimers = CookingTimers()) {
         self.library = library
+        self.timers = timers
+        timers.reportError = { [weak self] message in self?.errorMessage = message }
     }
 
     /// Opens the library at the default location (`Application Support/Cookerz/`).

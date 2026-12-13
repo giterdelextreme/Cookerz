@@ -87,6 +87,19 @@ struct SearchIndexTests {
         #expect(results == ["Tomato pasta", "Steak frites", "Crème de potiron"])
     }
 
+    @Test func stepMarkupIsIndexedAsDisplayedText() async throws {
+        let ribs = Recipe(
+            title: "Ribs",
+            ingredientGroups: [IngredientGroup(name: "Glaze", ingredients: [Ingredient(name: "honey")])],
+            steps: ["Brush with @{Glaze/honey} and @{smoked paprika}"]
+        )
+        try await index.index(ribs, modificationDate: ribs.updatedAt)
+        #expect(try await titles("honey") == ["Ribs"])
+        #expect(try await titles("smoked paprika") == ["Ribs"])
+        // The group prefix inside the markup is not shown, so it is not searchable.
+        #expect(try await titles("glaze") == [])
+    }
+
     @Test func punctuationNeverBreaksTheQuery() async throws {
         try await indexAll()
         #expect(try await titles(#"tomato" (pasta*"#).first == "Tomato pasta")

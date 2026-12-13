@@ -50,6 +50,39 @@ struct RecipeModelTests {
         #expect(recipe.updatedAt == recipe.createdAt)
     }
 
+    @Test func ingredientGroupsRoundTripAndAreWrittenUnderTheirOwnKey() throws {
+        var recipe = Self.sample()
+        recipe.ingredientGroups.append(IngredientGroup(name: "Sauce", ingredients: [
+            Ingredient(quantity: 4, name: "tomatoes"), Ingredient(name: "basil", note: "fresh"),
+        ]))
+        let data = try Recipe.makeEncoder().encode(recipe)
+        #expect(try Recipe.makeDecoder().decode(Recipe.self, from: data) == recipe)
+
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let groups = try #require(json["ingredientGroups"] as? [[String: Any]])
+        #expect(groups.map { $0["name"] as? String } == ["", "Sauce"])
+        #expect(json["ingredients"] == nil)
+        #expect(Recipe.currentVersion == 2)
+        #expect(recipe.ingredients.map(\.name) == ["spaghetti", "olive oil", "salt", "tomatoes", "basil"])
+    }
+
+    @Test func version1FlatIngredientsDecodeToOneUnnamedGroup() throws {
+        let json = #"""
+        {"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"Old","version":1,
+         "ingredients":[{"quantity":200,"unit":"g","name":"flour"},{"name":"salt"}]}
+        """#
+        let recipe = try Recipe.makeDecoder().decode(Recipe.self, from: Data(json.utf8))
+        #expect(recipe.ingredientGroups == [IngredientGroup(name: "", ingredients: [
+            Ingredient(quantity: 200, unit: "g", name: "flour"), Ingredient(name: "salt"),
+        ])])
+    }
+
+    @Test func ingredientsInitializerWrapsIntoOneUnnamedGroup() {
+        #expect(Self.sample().ingredientGroups.count == 1)
+        #expect(Self.sample().ingredientGroups[0].name == "")
+        #expect(Recipe(title: "Empty").ingredientGroups.isEmpty)
+    }
+
     @Test func unknownKeysFromNewerSchemaAreIgnored() throws {
         let json = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"Future","version":7,"pantry":{"x":1}}"#
         let recipe = try Recipe.makeDecoder().decode(Recipe.self, from: Data(json.utf8))

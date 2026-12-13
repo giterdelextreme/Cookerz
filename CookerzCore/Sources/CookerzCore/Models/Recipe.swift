@@ -17,6 +17,19 @@ public struct Ingredient: Codable, Sendable, Hashable {
     }
 }
 
+/// A named part of a recipe's ingredients, e.g. "Sauce". Steps are shared by the
+/// whole recipe; groups only organise the ingredient list.
+public struct IngredientGroup: Codable, Sendable, Hashable {
+    /// Display name; empty for an unnamed group (single-part recipes).
+    public var name: String
+    public var ingredients: [Ingredient]
+
+    public init(name: String = "", ingredients: [Ingredient] = []) {
+        self.name = name
+        self.ingredients = ingredients
+    }
+}
+
 /// A recipe as stored in `Recipes/<uuid>/recipe.json`.
 ///
 /// Decoding is lenient (missing keys fall back to defaults) so older and newer
@@ -24,14 +37,19 @@ public struct Ingredient: Codable, Sendable, Hashable {
 /// wrote the file.
 public struct Recipe: Codable, Sendable, Hashable, Identifiable {
     /// Schema version written by this build.
-    public static let currentVersion = 1
+    /// - 1: flat `ingredients` array.
+    /// - 2: `ingredientGroups` (sub-recipes); version-1 files still decode.
+    public static let currentVersion = 2
 
     public var version: Int
     public var id: UUID
     public var title: String
     /// Short description. Stored under the JSON key `description`.
     public var summary: String
-    public var ingredients: [Ingredient]
+    /// Ingredients organised by part ("Dish", "Sauce"…). Single-part recipes have one unnamed group.
+    public var ingredientGroups: [IngredientGroup]
+    /// Steps in cooking order. May contain ingredient markup (`@flour`, `@{olive oil}`,
+    /// `@{Sauce/butter}`), see `IngredientMentions`.
     public var steps: [String]
     public var prepMinutes: Int?
     public var cookMinutes: Int?
@@ -48,7 +66,7 @@ public struct Recipe: Codable, Sendable, Hashable, Identifiable {
         id: UUID = UUID(),
         title: String,
         summary: String = "",
-        ingredients: [Ingredient] = [],
+        ingredientGroups: [IngredientGroup],
         steps: [String] = [],
         prepMinutes: Int? = nil,
         cookMinutes: Int? = nil,
@@ -63,7 +81,7 @@ public struct Recipe: Codable, Sendable, Hashable, Identifiable {
         self.id = id
         self.title = title
         self.summary = summary
-        self.ingredients = ingredients
+        self.ingredientGroups = ingredientGroups
         self.steps = steps
         self.prepMinutes = prepMinutes
         self.cookMinutes = cookMinutes
@@ -73,6 +91,35 @@ public struct Recipe: Codable, Sendable, Hashable, Identifiable {
         self.notes = notes
         self.createdAt = createdAt
         self.updatedAt = updatedAt ?? createdAt
+    }
+
+    /// Convenience for single-part recipes: `ingredients` become one unnamed group.
+    public init(
+        id: UUID = UUID(),
+        title: String,
+        summary: String = "",
+        ingredients: [Ingredient] = [],
+        steps: [String] = [],
+        prepMinutes: Int? = nil,
+        cookMinutes: Int? = nil,
+        servings: Int? = nil,
+        tags: [String] = [],
+        sourceURL: URL? = nil,
+        notes: String? = nil,
+        createdAt: Date = Recipe.timestamp(),
+        updatedAt: Date? = nil
+    ) {
+        self.init(
+            id: id, title: title, summary: summary,
+            ingredientGroups: ingredients.isEmpty ? [] : [IngredientGroup(ingredients: ingredients)],
+            steps: steps, prepMinutes: prepMinutes, cookMinutes: cookMinutes, servings: servings,
+            tags: tags, sourceURL: sourceURL, notes: notes, createdAt: createdAt, updatedAt: updatedAt
+        )
+    }
+
+    /// All ingredients of all groups, in display order.
+    public var ingredients: [Ingredient] {
+        ingredientGroups.flatMap(\.ingredients)
     }
 
     /// Prep + cook time, or `nil` when neither is set.
@@ -92,7 +139,10 @@ public struct Recipe: Codable, Sendable, Hashable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case version, id, title
         case summary = "description"
-        case ingredients, steps, prepMinutes, cookMinutes, servings, tags
+        case ingredientGroups
+        /// Version-1 flat list; read only.
+        case ingredients
+        case steps, prepMinutes, cookMinutes, servings, tags
         case sourceURL, notes, createdAt, updatedAt
     }
 
@@ -102,7 +152,12 @@ public struct Recipe: Codable, Sendable, Hashable, Identifiable {
         id = try c.decode(UUID.self, forKey: .id)
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
-        ingredients = try c.decodeIfPresent([Ingredient].self, forKey: .ingredients) ?? []
+        if let groups = try c.decodeIfPresent([IngredientGroup].self, forKey: .ingredientGroups) {
+            ingredientGroups = groups
+        } else {
+            let legacy = try c.decodeIfPresent([Ingredient].self, forKey: .ingredients) ?? []
+            ingredientGroups = legacy.isEmpty ? [] : [IngredientGroup(ingredients: legacy)]
+        }
         steps = try c.decodeIfPresent([String].self, forKey: .steps) ?? []
         prepMinutes = try c.decodeIfPresent(Int.self, forKey: .prepMinutes)
         cookMinutes = try c.decodeIfPresent(Int.self, forKey: .cookMinutes)
@@ -113,6 +168,24 @@ public struct Recipe: Codable, Sendable, Hashable, Identifiable {
         let created = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date(timeIntervalSince1970: 0)
         createdAt = created
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? created
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(version, forKey: .version)
+        try c.encode(id, forKey: .id)
+        try c.encode(title, forKey: .title)
+        try c.encode(summary, forKey: .summary)
+        try c.encode(ingredientGroups, forKey: .ingredientGroups)
+        try c.encode(steps, forKey: .steps)
+        try c.encodeIfPresent(prepMinutes, forKey: .prepMinutes)
+        try c.encodeIfPresent(cookMinutes, forKey: .cookMinutes)
+        try c.encodeIfPresent(servings, forKey: .servings)
+        try c.encode(tags, forKey: .tags)
+        try c.encodeIfPresent(sourceURL, forKey: .sourceURL)
+        try c.encodeIfPresent(notes, forKey: .notes)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(updatedAt, forKey: .updatedAt)
     }
 }
 

@@ -20,15 +20,19 @@ public enum QuantityFormatter {
 
     /// Full ingredient line, e.g. "1½ tsp salt (fine)".
     public static func line(for ingredient: Ingredient, locale: Locale = .current) -> String {
+        var text = [amount(for: ingredient, locale: locale), ingredient.name].compactMap { $0 }.joined(separator: " ")
+        if let note = ingredient.note, !note.isEmpty { text += " (\(note))" }
+        return text
+    }
+
+    /// Quantity and unit only, e.g. "1½ tsp"; `nil` when the ingredient has neither.
+    public static func amount(for ingredient: Ingredient, locale: Locale = .current) -> String? {
         var parts: [String] = []
         if let quantity = ingredient.quantity {
             parts.append(string(for: quantity, unit: ingredient.unit, locale: locale))
         }
         if let unit = ingredient.unit, !unit.isEmpty { parts.append(unit) }
-        parts.append(ingredient.name)
-        var text = parts.joined(separator: " ")
-        if let note = ingredient.note, !note.isEmpty { text += " (\(note))" }
-        return text
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
     /// Whole number plus a fraction glyph when the fractional part is within 0.02 of one.

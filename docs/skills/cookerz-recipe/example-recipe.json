@@ -1,0 +1,39 @@
+{
+  "title": "Chicken with mushroom cream sauce",
+  "description": "Pan-fried chicken breasts with a creamy mushroom and white wine sauce.",
+  "servings": 2,
+  "prepMinutes": 15,
+  "cookMinutes": 25,
+  "tags": ["chicken", "weeknight"],
+  "ingredientGroups": [
+    {
+      "name": "Chicken",
+      "ingredients": [
+        { "quantity": 2, "name": "chicken breasts" },
+        { "quantity": 1, "unit": "tbsp", "name": "olive oil" },
+        { "quantity": 10, "unit": "g", "name": "butter" },
+        { "name": "salt", "note": "to taste" },
+        { "name": "pepper", "note": "to taste" }
+      ]
+    },
+    {
+      "name": "Sauce",
+      "ingredients": [
+        { "quantity": 20, "unit": "g", "name": "butter" },
+        { "quantity": 1, "name": "shallot", "note": "finely chopped" },
+        { "quantity": 250, "unit": "g", "name": "mushrooms", "note": "sliced" },
+        { "quantity": 5, "unit": "cl", "name": "white wine" },
+        { "quantity": 2, "unit": "dl", "name": "cream" },
+        { "quantity": 2, "unit": "tbsp", "name": "parsley", "note": "chopped" }
+      ]
+    }
+  ],
+  "steps": [
+    "Season the @{chicken breasts} with @salt and @pepper.",
+    "Heat the @{olive oil} and the @{Chicken/butter} in a large pan and cook the @{chicken breasts} for 6 to 7 minutes per side. Keep warm.",
+    "In the same pan, melt the @{Sauce/butter} and soften the @shallot for 2 minutes.",
+    "Add the @mushrooms and cook until golden, about 5 minutes.",
+    "Deglaze with the @{white wine}, stir in the @cream and simmer for 3 minutes.",
+    "Slice the chicken, pour the sauce over it and sprinkle with @parsley."
+  ]
+}

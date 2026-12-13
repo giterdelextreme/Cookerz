@@ -160,7 +160,7 @@ public actor SearchIndex {
             .text(recipe.summary),
             .text(ingredients),
             .text(recipe.tags.joined(separator: " ")),
-            .text(recipe.steps.joined(separator: "\n")),
+            .text(recipe.steps.map(IngredientMentions.plainText).joined(separator: "\n")),
         ])
 
         for tag in recipe.tags {

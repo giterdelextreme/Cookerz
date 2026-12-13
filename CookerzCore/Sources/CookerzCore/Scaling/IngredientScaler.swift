@@ -86,7 +86,11 @@ extension Recipe {
         guard let servings, servings > 0, targetServings > 0, targetServings != servings else { return self }
         let factor = Double(targetServings) / Double(servings)
         var copy = self
-        copy.ingredients = ingredients.map { IngredientScaler.scale($0, by: factor) }
+        for g in copy.ingredientGroups.indices {
+            copy.ingredientGroups[g].ingredients = copy.ingredientGroups[g].ingredients.map {
+                IngredientScaler.scale($0, by: factor)
+            }
+        }
         copy.servings = targetServings
         return copy
     }

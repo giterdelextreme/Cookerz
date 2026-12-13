@@ -7,6 +7,9 @@ No subscription, no server, no third-party dependencies.
 ## Features (POC)
 
 - **Recipes**: title, description, structured ingredients (quantity, unit, name, note), steps, prep and cook time, servings, tags, source URL.
+- **Sub-recipes**: ingredients can be split into named groups ("Dish", "Sauce"). Steps stay one shared list in cooking order.
+- **Ingredient links**: ingredients mentioned in steps are shown in blue. Tapping one scrolls to it in the ingredient list, and tapping a blue ingredient name scrolls to the step(s) that use it. In step text, `@flour`, `@{olive oil}` and `@{Sauce/butter}` link explicitly; other ingredient names are detected automatically (ignoring case, accents and simple plurals). The `@` button on each step in the editor inserts the markup.
+- **AI import**: "Paste Recipe JSON" creates a recipe from JSON produced by an AI assistant using the Cookerz prompt (`docs/ai-recipe-prompt.md`, also copyable from the app) or the skill in `docs/skills/cookerz-recipe/`.
 - **Photos**: from the photo library or the camera. They are downscaled on save to a ~256 px thumbnail and a ~1024 px detail image, both HEIC.
 - **Search**: ranked full-text search (SQLite FTS5) with prefix matching as you type. It ignores accents and case ("creme" finds "Crème").
 - **Tag filter**: a recipe must have **all** selected tags.
@@ -29,7 +32,8 @@ Output always uses the short English labels (tsp, tbsp, g, kg, ml, cl, dl, l). E
 
 ```
 CookerzCore/            Local Swift package: all platform-neutral logic (shared with the future macOS app)
-  Models/               Recipe, Ingredient (Codable, Sendable, schema `version`)
+  Models/               Recipe, IngredientGroup, Ingredient (Codable, Sendable, schema `version` 2); IngredientMentions (step links)
+  Import/               RecipeImport: pasted AI JSON → new Recipe; the AI prompt text
   Storage/RecipeStore   actor; one folder per recipe = source of truth
   Search/SearchIndex    actor; SQLite FTS5 over the system SQLite C API (rebuildable cache)
   Images/ImageProcessor ImageIO downsampling + HEIC encoding (never decodes the full bitmap)

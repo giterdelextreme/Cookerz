@@ -6,6 +6,9 @@ struct RecipeListView: View {
     @Environment(AppModel.self) private var model
     @State private var isCreating = false
     @State private var isFiltering = false
+    @State private var isImporting = false
+    /// Navigation path, so an imported recipe can be opened right away.
+    @State private var path: [UUID] = []
 
     /// Changing either value re-runs the (debounced) search.
     private struct SearchKey: Equatable {
@@ -16,7 +19,7 @@ struct RecipeListView: View {
     var body: some View {
         @Bindable var model = model
 
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 if !model.selectedTags.isEmpty {
                     ActiveFilterRow(tags: model.selectedTags.sorted()) {
@@ -50,6 +53,9 @@ struct RecipeListView: View {
                     Button("New Recipe", systemImage: "plus") { isCreating = true }
                 }
                 ToolbarItem(placement: .secondaryAction) {
+                    Button("Paste Recipe JSON", systemImage: "doc.on.clipboard") { isImporting = true }
+                }
+                ToolbarItem(placement: .secondaryAction) {
                     Button("Filter", systemImage: model.selectedTags.isEmpty
                            ? "line.3.horizontal.decrease.circle"
                            : "line.3.horizontal.decrease.circle.fill") {
@@ -65,6 +71,9 @@ struct RecipeListView: View {
             }
             .sheet(isPresented: $isCreating) {
                 RecipeEditorView(original: nil)
+            }
+            .sheet(isPresented: $isImporting) {
+                ImportRecipeView { id in path = [id] }
             }
             .sheet(isPresented: $isFiltering) {
                 TagFilterSheet()

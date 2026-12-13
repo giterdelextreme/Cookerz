@@ -111,6 +111,15 @@ struct ScalingTests {
         #expect(scaled.id == recipe.id)
     }
 
+    @Test func recipeScalingCoversEveryGroup() {
+        var recipe = RecipeModelTests.sample()
+        recipe.ingredientGroups.append(IngredientGroup(name: "Sauce", ingredients: [Ingredient(quantity: 100, unit: "g", name: "butter")]))
+        let scaled = recipe.scaled(toServings: 4)
+        #expect(scaled.ingredientGroups.map(\.name) == ["", "Sauce"])
+        #expect(scaled.ingredientGroups[0].ingredients[0] == Ingredient(quantity: 400, unit: "g", name: "spaghetti"))
+        #expect(scaled.ingredientGroups[1].ingredients[0] == Ingredient(quantity: 200, unit: "g", name: "butter"))
+    }
+
     @Test func recipeWithoutServingsCannotScale() {
         var recipe = RecipeModelTests.sample()
         recipe.servings = nil

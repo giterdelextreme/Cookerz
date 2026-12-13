@@ -19,6 +19,8 @@ struct RecipeEditorView: View {
     @State private var isShowingCamera = false
     @State private var isSaving = false
     @State private var errorMessage: String?
+    /// Sub-recipe waiting for delete confirmation (it still has ingredients).
+    @State private var groupPendingRemoval: IngredientGroupDraft.ID?
 
     init(original: Recipe?, onSaved: @escaping (Recipe) -> Void = { _ in }) {
         self.original = original
@@ -50,7 +52,7 @@ struct RecipeEditorView: View {
                         .textInputAutocapitalization(.never)
                         #endif
                 }
-                ingredientsSection
+                ingredientSections
                 stepsSection
             }
             .navigationTitle(original == nil ? "New Recipe" : "Edit Recipe")
@@ -70,6 +72,14 @@ struct RecipeEditorView: View {
                 Button("OK") { errorMessage = nil }
             } message: {
                 Text(errorMessage ?? "")
+            }
+            .confirmationDialog(
+                "Remove this sub-recipe and its ingredients?",
+                isPresented: Binding(get: { groupPendingRemoval != nil }, set: { if !$0 { groupPendingRemoval = nil } }),
+                titleVisibility: .visible,
+                presenting: groupPendingRemoval
+            ) { id in
+                Button("Remove Sub-recipe", role: .destructive) { draft.groups.removeAll { $0.id == id } }
             }
             .onChange(of: pickerItem) { _, item in
                 guard let item else { return }
@@ -125,33 +135,72 @@ struct RecipeEditorView: View {
         }
     }
 
-    private var ingredientsSection: some View {
+    /// One section per sub-recipe (ingredient group), then "Add Sub-recipe".
+    /// With a single group the form looks like a plain ingredient list (no name field).
+    @ViewBuilder
+    private var ingredientSections: some View {
+        let hasSeveralGroups = draft.groups.count > 1
+        ForEach($draft.groups) { $group in
+            Section {
+                if hasSeveralGroups {
+                    TextField("Sub-recipe name (e.g. Sauce)", text: $group.name)
+                        .font(.headline)
+                }
+                ForEach($group.ingredients) { $ingredient in
+                    IngredientEditorRow(ingredient: $ingredient)
+                }
+                .onDelete { group.ingredients.remove(atOffsets: $0) }
+                .onMove { group.ingredients.move(fromOffsets: $0, toOffset: $1) }
+                Button("Add Ingredient", systemImage: "plus") {
+                    group.ingredients.append(IngredientDraft())
+                }
+                if hasSeveralGroups {
+                    Button("Remove Sub-recipe", systemImage: "minus.circle", role: .destructive) {
+                        removeGroup(group)
+                    }
+                }
+            } header: {
+                Text(hasSeveralGroups ? draft.title(ofGroup: group.id) : String(localized: "Ingredients"))
+            }
+        }
         Section {
-            ForEach($draft.ingredients) { $ingredient in
-                IngredientEditorRow(ingredient: $ingredient)
+            Button("Add Sub-recipe", systemImage: "rectangle.stack.badge.plus") {
+                draft.groups.append(IngredientGroupDraft())
             }
-            .onDelete { draft.ingredients.remove(atOffsets: $0) }
-            .onMove { draft.ingredients.move(fromOffsets: $0, toOffset: $1) }
-            Button("Add Ingredient", systemImage: "plus") {
-                draft.ingredients.append(IngredientDraft())
-            }
-        } header: {
-            Text("Ingredients")
         } footer: {
-            Text("Quantity, unit (g, kg, ml, dl, l, tsp, tbsp… or anything else), name and an optional note.")
+            Text("Quantity, unit (g, kg, ml, dl, l, tsp, tbsp… or anything else), name and an optional note. Use sub-recipes to list the ingredients of each part separately, e.g. Dish and Sauce; the steps stay shared.")
+        }
+    }
+
+    private func removeGroup(_ group: IngredientGroupDraft) {
+        if group.ingredients.allSatisfy({ $0.ingredient == nil }) {
+            draft.groups.removeAll { $0.id == group.id }
+        } else {
+            groupPendingRemoval = group.id
         }
     }
 
     private var stepsSection: some View {
-        Section("Steps") {
+        // Groups as they would be saved, so inserted markup matches what the detail view resolves.
+        let groups = draft.ingredientGroups
+        return Section {
             ForEach($draft.steps) { $step in
-                TextField("Step", text: $step.text, axis: .vertical)
+                HStack(alignment: .firstTextBaseline) {
+                    TextField("Step", text: $step.text, selection: $step.selection, axis: .vertical)
+                    IngredientInsertMenu(groups: groups) { markup in
+                        step.insert(markup)
+                    }
+                }
             }
             .onDelete { draft.steps.remove(atOffsets: $0) }
             .onMove { draft.steps.move(fromOffsets: $0, toOffset: $1) }
             Button("Add Step", systemImage: "plus") {
                 draft.steps.append(StepDraft())
             }
+        } header: {
+            Text("Steps")
+        } footer: {
+            Text("Ingredient names are linked automatically. To link one explicitly, write @flour, @{olive oil}, or @{Sauce/butter} for a specific sub-recipe, or use the @ button.")
         }
     }
 
@@ -230,6 +279,32 @@ private struct IngredientEditorRow: View {
     }
 }
 
+/// "@" button next to a step: lists the recipe's ingredients by sub-recipe and hands back
+/// the markup for the one picked.
+private struct IngredientInsertMenu: View {
+    let groups: [IngredientGroup]
+    let insert: (String) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(Array(groups.enumerated()), id: \.offset) { groupIndex, group in
+                Section(group.name) {
+                    ForEach(Array(group.ingredients.enumerated()), id: \.offset) { index, ingredient in
+                        Button(ingredient.name) {
+                            insert(IngredientMentions.markup(for: IngredientRef(group: groupIndex, index: index), in: groups))
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "at")
+                .accessibilityLabel("Insert Ingredient")
+        }
+        .buttonStyle(.borderless)
+        .disabled(groups.isEmpty)
+    }
+}
+
 /// Integer field that can be left empty.
 private struct OptionalNumberField: View {
     let title: LocalizedStringKey
@@ -254,7 +329,8 @@ struct RecipeDraft {
     var servings: Int?
     var tagsText: String
     var sourceURLText: String
-    var ingredients: [IngredientDraft]
+    /// Sub-recipes; always at least one (possibly unnamed) group while editing.
+    var groups: [IngredientGroupDraft]
     var steps: [StepDraft]
 
     init(_ recipe: Recipe) {
@@ -265,8 +341,22 @@ struct RecipeDraft {
         servings = recipe.servings
         tagsText = recipe.tags.joined(separator: ", ")
         sourceURLText = recipe.sourceURL?.absoluteString ?? ""
-        ingredients = recipe.ingredients.map { IngredientDraft($0) }
+        groups = recipe.ingredientGroups.isEmpty
+            ? [IngredientGroupDraft()]
+            : recipe.ingredientGroups.map { IngredientGroupDraft($0) }
         steps = recipe.steps.map { StepDraft(text: $0) }
+    }
+
+    /// Groups as they will be saved: empty rows and empty groups dropped.
+    var ingredientGroups: [IngredientGroup] {
+        groups.compactMap(\.group)
+    }
+
+    /// Header for a group in a multi-group form: its name, or "Sub-recipe 2" while unnamed.
+    func title(ofGroup id: IngredientGroupDraft.ID) -> String {
+        guard let position = groups.firstIndex(where: { $0.id == id }) else { return "" }
+        let name = groups[position].name.trimmed
+        return name.isEmpty ? String(localized: "Sub-recipe \(position + 1)") : name
     }
 
     var isValid: Bool {
@@ -283,7 +373,7 @@ struct RecipeDraft {
         recipe.servings = servings.flatMap { $0 > 0 ? $0 : nil }
         recipe.tags = Self.uniqueTags(from: tagsText)
         recipe.sourceURL = URL(string: sourceURLText.trimmed).flatMap { $0.scheme == nil ? nil : $0 }
-        recipe.ingredients = ingredients.compactMap(\.ingredient)
+        recipe.ingredientGroups = ingredientGroups
         recipe.steps = steps.map(\.text.trimmed).filter { !$0.isEmpty }
         recipe.updatedAt = Recipe.timestamp()
         return recipe
@@ -295,6 +385,26 @@ struct RecipeDraft {
         return text.split(separator: ",")
             .map { String($0).trimmed }
             .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+}
+
+struct IngredientGroupDraft: Identifiable {
+    let id = UUID()
+    var name = ""
+    var ingredients: [IngredientDraft] = []
+
+    init() {}
+
+    init(_ group: IngredientGroup) {
+        name = group.name
+        ingredients = group.ingredients.map { IngredientDraft($0) }
+    }
+
+    /// `nil` when no ingredient row is filled in.
+    var group: IngredientGroup? {
+        let ingredients = ingredients.compactMap(\.ingredient)
+        guard !ingredients.isEmpty else { return nil }
+        return IngredientGroup(name: name.trimmed, ingredients: ingredients)
     }
 }
 
@@ -330,6 +440,28 @@ struct IngredientDraft: Identifiable {
 struct StepDraft: Identifiable {
     let id = UUID()
     var text = ""
+    /// Cursor / selection in the step's text field, used to insert ingredient markup.
+    var selection: TextSelection?
+
+    /// Replaces the selection (or appends, when there is none) with `markup`, adding
+    /// spaces so it doesn't stick to neighbouring words, and puts the cursor after it.
+    mutating func insert(_ markup: String) {
+        var range = text.endIndex..<text.endIndex
+        if case .selection(let selected)? = selection?.indices,
+           selected.lowerBound >= text.startIndex, selected.upperBound <= text.endIndex {
+            range = selected
+        }
+        var insertion = markup
+        if range.lowerBound > text.startIndex, !text[text.index(before: range.lowerBound)].isWhitespace {
+            insertion = " " + insertion
+        }
+        if range.upperBound == text.endIndex || !(text[range.upperBound].isWhitespace || text[range.upperBound].isPunctuation) {
+            insertion += " "
+        }
+        let offset = text.distance(from: text.startIndex, to: range.lowerBound) + insertion.count
+        text.replaceSubrange(range, with: insertion)
+        selection = TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: offset))
+    }
 }
 
 private extension String {

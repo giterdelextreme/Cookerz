@@ -1,0 +1,146 @@
+import CookerzCore
+import CoreGraphics
+import Foundation
+import Observation
+import os
+
+/// App-wide state. Holds only lightweight list rows; full recipes are loaded on demand,
+/// and all storage work runs on the CookerzCore actors (off the main actor).
+@Observable
+final class AppModel {
+    /// Rows for the current query and filters.
+    private(set) var rows: [RecipeSummary] = []
+    /// Every tag in use, for the filter sheet.
+    private(set) var availableTags: [String] = []
+    var query = ""
+    var selectedTags: Set<String> = []
+    private(set) var hasStarted = false
+    /// User-facing error, shown as an alert.
+    var errorMessage: String?
+
+    @ObservationIgnored let library: RecipeLibrary?
+    @ObservationIgnored let thumbnails = ThumbnailCache()
+
+    @ObservationIgnored private let signposter = OSSignposter(subsystem: "alan.cookerz", category: "Performance")
+
+    init(library: RecipeLibrary?) {
+        self.library = library
+    }
+
+    /// Opens the library at the default location (`Application Support/Cookerz/`).
+    static func makeDefault() -> AppModel {
+        do {
+            return AppModel(library: try RecipeLibrary(rootDirectory: RecipeLibrary.defaultRootDirectory()))
+        } catch {
+            let model = AppModel(library: nil)
+            model.errorMessage = "Could not open the recipe library: \(error.localizedDescription)"
+            return model
+        }
+    }
+
+    var filters: SearchFilters { SearchFilters(tags: selectedTags) }
+
+    // MARK: Lifecycle
+
+    /// Rebuilds the index only if it's missing or stale, then runs the first search.
+    func start() async {
+        guard !hasStarted, let library else { return }
+        hasStarted = true
+        let state = signposter.beginInterval("Index check")
+        do {
+            try await library.rebuildIndexIfStale()
+        } catch {
+            errorMessage = "Could not build the search index: \(error.localizedDescription)"
+        }
+        signposter.endInterval("Index check", state)
+        await refresh()
+    }
+
+    /// Re-runs the current search. Results from a cancelled (superseded) search are dropped.
+    func refresh() async {
+        guard let library else { return }
+        let state = signposter.beginInterval("Search")
+        do {
+            let results = try await library.search(query, filters: filters)
+            let tags = try await library.index.allTags()
+            signposter.endInterval("Search", state)
+            guard !Task.isCancelled else { return }
+            rows = results
+            availableTags = tags
+            // Drop filters for tags that no longer exist.
+            let existing = Set(tags.map { $0.lowercased() })
+            selectedTags = selectedTags.filter { existing.contains($0.lowercased()) }
+        } catch {
+            signposter.endInterval("Search", state)
+            errorMessage = "Search failed: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: Recipes
+
+    func load(_ id: UUID) async throws -> Recipe {
+        guard let library else { throw CocoaError(.fileNoSuchFile) }
+        return try await library.load(id)
+    }
+
+    func save(_ recipe: Recipe, photo: PhotoChange = .keep) async throws {
+        guard let library else { throw CocoaError(.fileWriteUnknown) }
+        try await library.save(recipe, photo: photo)
+        if case .keep = photo {} else { thumbnails.remove(recipe.id) }
+        await refresh()
+    }
+
+    func delete(_ id: UUID) async {
+        guard let library else { return }
+        do {
+            try await library.delete(id)
+            thumbnails.remove(id)
+        } catch {
+            errorMessage = "Could not delete the recipe: \(error.localizedDescription)"
+        }
+        await refresh()
+    }
+
+    // MARK: Images
+
+    /// List thumbnail, decoded off the main actor at display size and cached.
+    func thumbnail(for id: UUID, maxPixelSize: Int) async -> CGImage? {
+        if let cached = thumbnails.image(for: id) { return cached }
+        guard let library else { return nil }
+        let image = await ImageProcessor.loadImage(at: library.store.thumbnailURL(for: id), maxPixelSize: maxPixelSize)
+        if let image { thumbnails.insert(image, for: id) }
+        return image
+    }
+
+    /// Detail photo (not cached: only one is on screen at a time).
+    func photo(for id: UUID) async -> CGImage? {
+        guard let library else { return nil }
+        return await ImageProcessor.loadImage(at: library.store.photoURL(for: id), maxPixelSize: ImageProcessor.photoMaxPixelSize)
+    }
+}
+
+/// Small, bounded in-memory cache of decoded thumbnails.
+/// `NSCache` evicts automatically under memory pressure and when the cost limit is reached.
+final class ThumbnailCache {
+    private let cache = NSCache<NSUUID, CGImage>()
+
+    init(costLimitBytes: Int = 16 * 1024 * 1024) {
+        cache.totalCostLimit = costLimitBytes
+    }
+
+    func image(for id: UUID) -> CGImage? {
+        cache.object(forKey: id as NSUUID)
+    }
+
+    func insert(_ image: CGImage, for id: UUID) {
+        cache.setObject(image, forKey: id as NSUUID, cost: ImageProcessor.memoryCost(of: image))
+    }
+
+    func remove(_ id: UUID) {
+        cache.removeObject(forKey: id as NSUUID)
+    }
+
+    func removeAll() {
+        cache.removeAllObjects()
+    }
+}

@@ -7,18 +7,24 @@
 
 import SwiftUI
 
+/// Root view: the recipe list plus app-wide error alerts.
 struct ContentView: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
-        }
-        .padding()
+        RecipeListView()
+            .alert("Something Went Wrong", isPresented: Binding(
+                get: { model.errorMessage != nil },
+                set: { if !$0 { model.errorMessage = nil } }
+            )) {
+                Button("OK") { model.errorMessage = nil }
+            } message: {
+                Text(model.errorMessage ?? "")
+            }
     }
 }
 
 #Preview {
     ContentView()
+        .environment(AppModel(library: nil))
 }

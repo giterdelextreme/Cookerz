@@ -9,9 +9,12 @@ import SwiftUI
 
 @main
 struct cookerzApp: App {
+    @State private var model = AppModel.makeDefault()
+
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environment(model)
         }
     }
 }

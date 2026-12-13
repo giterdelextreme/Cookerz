@@ -24,11 +24,17 @@ final class AppModel {
     let timers: CookingTimers
     /// Checked-off steps and ingredients per recipe. In memory only: cleared on relaunch.
     private(set) var progress: [UUID: CookingProgress] = [:]
+    /// The shopping list, saved to `GroceryList.json` after every change.
+    private(set) var groceries = GroceryList()
+    @ObservationIgnored let groceryStore: GroceryStore?
+    /// Last pending grocery save; each save waits for the previous one so the newest list wins.
+    @ObservationIgnored private var grocerySave: Task<Void, Never>?
 
     @ObservationIgnored private let signposter = OSSignposter(subsystem: "alan.cookerz", category: "Performance")
 
-    init(library: RecipeLibrary?, timers: CookingTimers = CookingTimers()) {
+    init(library: RecipeLibrary?, groceryStore: GroceryStore? = nil, timers: CookingTimers = CookingTimers()) {
         self.library = library
+        self.groceryStore = groceryStore
         self.timers = timers
         timers.reportError = { [weak self] message in self?.errorMessage = message }
     }
@@ -36,7 +42,11 @@ final class AppModel {
     /// Opens the library at the default location (`Application Support/Cookerz/`).
     static func makeDefault() -> AppModel {
         do {
-            return AppModel(library: try RecipeLibrary(rootDirectory: RecipeLibrary.defaultRootDirectory()))
+            let root = try RecipeLibrary.defaultRootDirectory()
+            return AppModel(
+                library: try RecipeLibrary(rootDirectory: root),
+                groceryStore: GroceryStore(fileURL: RecipeLibrary.groceryListURL(root: root))
+            )
         } catch {
             let model = AppModel(library: nil)
             model.errorMessage = "Could not open the recipe library: \(error.localizedDescription)"
@@ -52,6 +62,7 @@ final class AppModel {
     func start() async {
         guard !hasStarted, let library else { return }
         hasStarted = true
+        await loadGroceries()
         let state = signposter.beginInterval("Index check")
         do {
             try await library.rebuildIndexIfStale()
@@ -141,6 +152,70 @@ final class AppModel {
 
     func resetProgress(for recipeID: UUID) {
         progress[recipeID] = nil
+    }
+
+    // MARK: Groceries
+
+    /// Sends every ingredient of `recipe` (as shown, i.e. already scaled) to the grocery list.
+    /// This is the single entry point for recipes.
+    /// - Returns: the number of ingredients added.
+    @discardableResult
+    func addToGroceries(_ recipe: Recipe) -> Int {
+        // Future: subtract what's already in the pantry here, before adding.
+        let ingredients = recipe.ingredients
+        return updateGroceries { $0.add(ingredients, fromRecipe: recipe.id, title: recipe.title) }
+    }
+
+    /// Adds a line typed by hand. Returns `false` when the text is blank.
+    @discardableResult
+    func addGroceryItem(_ text: String) -> Bool {
+        updateGroceries { $0.addManual(text) }
+    }
+
+    func toggleGrocery(_ id: GroceryItem.ID) {
+        updateGroceries { $0.toggle(id, now: Recipe.timestamp()) }
+    }
+
+    func removeGrocery(_ id: GroceryItem.ID) {
+        updateGroceries { $0.remove(id) }
+    }
+
+    func removeCheckedGroceries() {
+        updateGroceries { $0.removeChecked() }
+    }
+
+    func removeGroceries(fromRecipe recipeID: UUID) {
+        updateGroceries { $0.removeItems(fromRecipe: recipeID) }
+    }
+
+    func removeAllGroceries() {
+        updateGroceries { $0.removeAll() }
+    }
+
+    private func loadGroceries() async {
+        guard let groceryStore else { return }
+        do {
+            groceries = try await groceryStore.load()
+        } catch {
+            errorMessage = "Could not open the grocery list: \(error.localizedDescription)"
+        }
+    }
+
+    /// Applies a change, then saves the whole list in the background, after any earlier save.
+    private func updateGroceries<Result>(_ change: (inout GroceryList) -> Result) -> Result {
+        let result = change(&groceries)
+        if let groceryStore {
+            let snapshot = groceries
+            grocerySave = Task { [previous = grocerySave] in
+                await previous?.value
+                do {
+                    try await groceryStore.save(snapshot)
+                } catch {
+                    errorMessage = "Could not save the grocery list: \(error.localizedDescription)"
+                }
+            }
+        }
+        return result
     }
 
     // MARK: Images

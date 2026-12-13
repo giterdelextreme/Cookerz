@@ -14,6 +14,9 @@ No subscription, no server, no third-party dependencies.
 - **Search**: ranked full-text search (SQLite FTS5) with prefix matching as you type. It ignores accents and case ("creme" finds "Crème").
 - **Tag filter**: a recipe must have **all** selected tags.
 - **Scaling**: change the servings in the detail view and quantities are recalculated and converted to practical kitchen units. "Save as N Servings" rewrites the stored recipe.
+- **Step timers**: durations in steps ("3 minutes") get a clock button that starts a timer. Several timers can run at once and are shown in a tray at the bottom of the screen, with an alarm when they finish.
+- **Checking off while cooking**: tap an ingredient's circle or a step's number to cross it out. Checking a step also checks its ingredients once every step using them is done. Progress is kept in memory only.
+- **Grocery list** (Groceries tab): the cart button on a recipe adds all its ingredients at the servings shown; while the recipe is on the list, the button is a filled cart and tapping it removes them again (a recipe is never added twice). Each ingredient gets one line, even when it appears several times in a recipe or in several recipes (names match ignoring case, accents and simple plurals). Amounts are added when their units allow it (g with kg, spoons with ml/cl/dl/l, identical other units, counts) and otherwise shown side by side ("100 g + 2 tbsp butter"). The recipes that need a line are listed under it, with each one's share. Tap a line to cross it off; checked lines move to the bottom and are never merged into again. Lines can also be typed by hand, swiped away, cleared once checked, removed per recipe, or all cleared at once.
 - **Debug tools** (debug builds only): seed 1,000 or 10,000 fake recipes and time index rebuilds and searches.
 
 ### Scaling rules
@@ -35,6 +38,7 @@ CookerzCore/            Local Swift package: all platform-neutral logic (shared 
   Models/               Recipe, IngredientGroup, Ingredient (Codable, Sendable, schema `version` 2); IngredientMentions (step links)
   Import/               RecipeImport: pasted AI JSON → new Recipe; the AI prompt text
   Storage/RecipeStore   actor; one folder per recipe = source of truth
+  Groceries/            GroceryList (merging, ordering) and GroceryStore (GroceryList.json)
   Search/SearchIndex    actor; SQLite FTS5 over the system SQLite C API (rebuildable cache)
   Images/ImageProcessor ImageIO downsampling + HEIC encoding (never decodes the full bitmap)
   Scaling/              Ingredient scaling, unit recognition, quantity formatting
@@ -52,6 +56,7 @@ Recipes/<uuid>/recipe.json
 Recipes/<uuid>/thumb.heic
 Recipes/<uuid>/photo.heic
 Index/index.sqlite        # local only, never synced, safe to delete
+GroceryList.json          # the grocery list (one file, rewritten on each change)
 ```
 
 - Each recipe lives in its own folder, and no file is shared between recipes. This keeps future folder sync conflict-free.
@@ -90,7 +95,7 @@ Not part of the POC, but the design leaves room for:
 
 - iCloud folder sync (no subscription)
 - Pantry with expiry dates and buy links
-- Meal calendar tied to the pantry and a grocery list
+- Meal calendar tied to the pantry and the grocery list (recipes sent to the list will first be checked against the pantry)
 - Share-sheet import using a language model, website parsing
 - Personal notes UI (the `notes` field already exists)
 - macOS app reusing `CookerzCore`

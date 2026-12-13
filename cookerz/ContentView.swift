@@ -5,25 +5,33 @@
 //  Created by Alan Wicht on 13.12.2026.
 //
 
+import CookerzCore
 import SwiftUI
 
-/// Root view: the recipe list, the cooking timer tray, and app-wide error alerts.
+/// Root view: Recipes and Groceries tabs, each with the cooking timer tray, and app-wide error alerts.
 struct ContentView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        RecipeListView()
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                TimerTray()
+        TabView {
+            Tab("Recipes", systemImage: "book") {
+                RecipeListView()
+                    .safeAreaInset(edge: .bottom, spacing: 0) { TimerTray() }
             }
-            .alert("Something Went Wrong", isPresented: Binding(
-                get: { model.errorMessage != nil },
-                set: { if !$0 { model.errorMessage = nil } }
-            )) {
-                Button("OK") { model.errorMessage = nil }
-            } message: {
-                Text(model.errorMessage ?? "")
+            Tab("Groceries", systemImage: "cart") {
+                GroceryListView()
+                    .safeAreaInset(edge: .bottom, spacing: 0) { TimerTray() }
             }
+            .badge(model.groceries.uncheckedCount)
+        }
+        .alert("Something Went Wrong", isPresented: Binding(
+            get: { model.errorMessage != nil },
+            set: { if !$0 { model.errorMessage = nil } }
+        )) {
+            Button("OK") { model.errorMessage = nil }
+        } message: {
+            Text(model.errorMessage ?? "")
+        }
     }
 }
 

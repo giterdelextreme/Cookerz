@@ -28,6 +28,8 @@ struct RecipeDetailView: View {
     @State private var lastStepTap: (step: Int, location: CGPoint)?
     /// Ingredient row whose "which step?" popover is open (ingredient used in several steps).
     @State private var stepChoice: IngredientRef?
+    /// Bumped whenever the recipe is added to or removed from the grocery list (drives the haptic).
+    @State private var groceryChangeCount = 0
 
     var body: some View {
         Group {
@@ -46,6 +48,9 @@ struct RecipeDetailView: View {
         #endif
         .toolbar {
             if recipe != nil {
+                ToolbarItem(placement: .primaryAction) {
+                    groceryButton
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Edit") { isEditing = true }
                 }
@@ -80,6 +85,7 @@ struct RecipeDetailView: View {
                 }
             }
         }
+        .sensoryFeedback(.success, trigger: groceryChangeCount)
         .task(id: id) {
             do {
                 recipe = try await model.load(id)
@@ -92,7 +98,7 @@ struct RecipeDetailView: View {
 
     private func content(for recipe: Recipe) -> some View {
         let servings = targetServings ?? recipe.servings
-        let shown = targetServings.map { recipe.scaled(toServings: $0) } ?? recipe
+        let shown = displayed(recipe)
 
         let usages = IngredientMentions.usages(in: shown)
         let progress = model.progress(for: recipe.id)
@@ -217,6 +223,28 @@ struct RecipeDetailView: View {
         }
     }
 
+    /// The recipe as shown: scaled to `targetServings` when the user changed them.
+    private func displayed(_ recipe: Recipe) -> Recipe {
+        targetServings.map { recipe.scaled(toServings: $0) } ?? recipe
+    }
+
+    /// Cart toggle: adds every ingredient (at the servings shown) to the grocery list, or, when the
+    /// recipe is already there with something left to buy, removes its lines. Never duplicates.
+    private var groceryButton: some View {
+        let isInList = model.groceries.containsRecipe(id)
+        return Button(isInList ? "Remove from Grocery List" : "Add to Grocery List",
+                      systemImage: isInList ? "cart.fill" : "cart.badge.plus") {
+            guard let recipe else { return }
+            if isInList {
+                model.removeGroceries(fromRecipe: recipe.id)
+            } else if model.addToGroceries(displayed(recipe)) == 0 {
+                return
+            }
+            groceryChangeCount += 1
+        }
+        .contentTransition(.symbolEffect(.replace))
+    }
+
     // MARK: Ingredient links
 
     /// An ingredient line with a leading checkbox ("not needed anymore"), whose name is blue and
@@ -227,15 +255,7 @@ struct RecipeDetailView: View {
     ) -> some View {
         // Two buttons share the row, so both are borderless: each reacts only to its own tap.
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Button {
-                withAnimation { model.toggleIngredient(ref, recipeID: recipe.id) }
-            } label: {
-                Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                    .imageScale(.large)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.borderless)
+            CheckButton(isOn: done) { model.toggleIngredient(ref, recipeID: recipe.id) }
             ingredientLink(ingredient, ref: ref, usedIn: steps, in: recipe, done: done, proxy: proxy)
         }
     }

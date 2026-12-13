@@ -49,6 +49,13 @@ struct RecipeDetailView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Edit") { isEditing = true }
                 }
+                if !model.progress(for: id).isEmpty {
+                    ToolbarItem(placement: .secondaryAction) {
+                        Button("Reset Progress", systemImage: "arrow.counterclockwise") {
+                            withAnimation { model.resetProgress(for: id) }
+                        }
+                    }
+                }
                 ToolbarItem(placement: .secondaryAction) {
                     Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
                 }
@@ -67,6 +74,8 @@ struct RecipeDetailView: View {
                 RecipeEditorView(original: recipe) { saved in
                     self.recipe = saved
                     targetServings = nil
+                    // Editing can renumber steps and ingredients, so old checkmarks may point elsewhere.
+                    model.resetProgress(for: id)
                     Task { photo = await model.photo(for: id) }
                 }
             }
@@ -86,6 +95,7 @@ struct RecipeDetailView: View {
         let shown = targetServings.map { recipe.scaled(toServings: $0) } ?? recipe
 
         let usages = IngredientMentions.usages(in: shown)
+        let progress = model.progress(for: recipe.id)
 
         return ScrollViewReader { proxy in
             List {
@@ -143,7 +153,8 @@ struct RecipeDetailView: View {
                         Section(Self.title(of: group)) {
                             ForEach(Array(group.ingredients.enumerated()), id: \.offset) { index, ingredient in
                                 let ref = IngredientRef(group: groupIndex, index: index)
-                                ingredientRow(ingredient, ref: ref, usedIn: usages[ref] ?? [], in: shown, proxy: proxy)
+                                ingredientRow(ingredient, ref: ref, usedIn: usages[ref] ?? [], in: shown,
+                                              done: progress.doneIngredients.contains(ref), proxy: proxy)
                                     .id(DetailAnchor.ingredient(ref))
                                     .listRowBackground(rowBackground(.ingredient(ref)))
                             }
@@ -154,16 +165,17 @@ struct RecipeDetailView: View {
                 if !shown.steps.isEmpty {
                     Section("Steps") {
                         ForEach(Array(shown.steps.enumerated()), id: \.offset) { index, step in
+                            let done = progress.doneSteps.contains(index)
                             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                Text("\(index + 1)")
-                                    .font(.headline)
-                                    .foregroundStyle(.tint)
-                                    .monospacedDigit()
+                                stepNumber(index, done: done, recipeID: recipe.id, usages: usages)
                                 VStack(alignment: .leading, spacing: 8) {
-                                    stepText(step, index: index, in: shown, proxy: proxy)
+                                    stepText(step, index: index, in: shown, done: done, proxy: proxy)
                                     let durations = IngredientMentions.durations(in: step)
                                     if !durations.isEmpty {
+                                        // Not tappable when done; a running timer keeps going (and stays in the tray).
                                         StepTimerButtons(recipe: shown, stepIndex: index, durations: durations)
+                                            .disabled(done)
+                                            .opacity(done ? 0.5 : 1)
                                     }
                                 }
                             }
@@ -207,24 +219,47 @@ struct RecipeDetailView: View {
 
     // MARK: Ingredient links
 
-    /// An ingredient line whose name is blue and tappable when steps use it:
-    /// one step → scroll there; several → a "Which step?" popover listing them.
-    @ViewBuilder
+    /// An ingredient line with a leading checkbox ("not needed anymore"), whose name is blue and
+    /// tappable when steps use it: one step → scroll there; several → a "Which step?" popover listing them.
     private func ingredientRow(
-        _ ingredient: Ingredient, ref: IngredientRef, usedIn steps: [Int], in recipe: Recipe, proxy: ScrollViewProxy
+        _ ingredient: Ingredient, ref: IngredientRef, usedIn steps: [Int], in recipe: Recipe,
+        done: Bool, proxy: ScrollViewProxy
     ) -> some View {
-        let label = Text(Self.ingredientLine(ingredient, linked: !steps.isEmpty))
-            .foregroundStyle(.primary)
+        // Two buttons share the row, so both are borderless: each reacts only to its own tap.
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Button {
+                withAnimation { model.toggleIngredient(ref, recipeID: recipe.id) }
+            } label: {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .imageScale(.large)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
+            ingredientLink(ingredient, ref: ref, usedIn: steps, in: recipe, done: done, proxy: proxy)
+        }
+    }
+
+    @ViewBuilder
+    private func ingredientLink(
+        _ ingredient: Ingredient, ref: IngredientRef, usedIn steps: [Int], in recipe: Recipe,
+        done: Bool, proxy: ScrollViewProxy
+    ) -> some View {
+        let label = Text(Self.ingredientLine(ingredient, linked: !steps.isEmpty, done: done))
+            .foregroundStyle(done ? .secondary : .primary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
-        switch steps.count {
+        // A crossed-out ingredient is plain text: no jump to its steps.
+        switch done ? 0 : steps.count {
         case 0:
             label
         case 1:
             Button { jump(to: .step(steps[0]), proxy: proxy) } label: { label }
+                .buttonStyle(.borderless)
                 .accessibilityHint("Shows step \(steps[0] + 1)")
         default:
             Button { stepChoice = ref } label: { label }
+                .buttonStyle(.borderless)
                 .accessibilityHint("Choose a step that uses it")
                 .popover(
                     isPresented: Binding(get: { stepChoice == ref }, set: { if !$0 { stepChoice = nil } }),
@@ -270,10 +305,11 @@ struct RecipeDetailView: View {
 
     /// A step's text with blue mention links. Taps are also tracked so that, when a mention is
     /// ambiguous, the "Which butter?" popover points at the tapped word.
-    private func stepText(_ step: String, index: Int, in recipe: Recipe, proxy: ScrollViewProxy) -> some View {
+    private func stepText(_ step: String, index: Int, in recipe: Recipe, done: Bool, proxy: ScrollViewProxy) -> some View {
         let tapPoint = lastStepTap?.step == index ? lastStepTap?.location ?? .zero : .zero
-        return Text(Self.stepText(step, step: index, groups: recipe.ingredientGroups))
-            .tint(.blue)
+        return Text(Self.stepText(step, step: index, groups: recipe.ingredientGroups, done: done))
+            .foregroundStyle(done ? .secondary : .primary)
+            .tint(done ? .secondary : .blue)
             .simultaneousGesture(SpatialTapGesture().onEnded { value in
                 lastStepTap = (index, value.location)
             })
@@ -303,6 +339,28 @@ struct RecipeDetailView: View {
             }
     }
 
+    /// The step's number; tapping it marks the step done (shown as a checkmark) and back.
+    private func stepNumber(_ index: Int, done: Bool, recipeID: UUID, usages: [IngredientRef: [Int]]) -> some View {
+        Button {
+            withAnimation { model.toggleStep(index, recipeID: recipeID, usages: usages) }
+        } label: {
+            ZStack {
+                // Keeps the column width stable whether the number or the checkmark shows.
+                Text("\(index + 1)").hidden()
+                if done {
+                    Image(systemName: "checkmark.circle.fill")
+                } else {
+                    Text("\(index + 1)")
+                }
+            }
+            .font(.headline)
+            .foregroundStyle(.tint)
+            .monospacedDigit()
+            .contentShape(.rect)
+        }
+        .buttonStyle(.borderless)
+    }
+
     /// "Which butter?"
     private func mentionChoiceTitle(_ choice: MentionChoice, in recipe: Recipe) -> String {
         guard let first = choice.refs.first, let ingredient = recipe.ingredientGroups.ingredient(at: first) else { return "" }
@@ -315,19 +373,21 @@ struct RecipeDetailView: View {
         return name.isEmpty ? String(localized: "Ingredients") : name
     }
 
-    /// "200 g **flour** (sifted)" with the name blue when `linked`.
-    private static func ingredientLine(_ ingredient: Ingredient, linked: Bool) -> AttributedString {
+    /// "200 g **flour** (sifted)" with the name blue when `linked`; grey and struck through when `done`.
+    private static func ingredientLine(_ ingredient: Ingredient, linked: Bool, done: Bool) -> AttributedString {
         var name = AttributedString(ingredient.name)
-        if linked { name.foregroundColor = .blue }
+        if linked && !done { name.foregroundColor = .blue }
         var line = AttributedString()
         if let amount = QuantityFormatter.amount(for: ingredient) { line += AttributedString(amount + " ") }
         line += name
         if let note = ingredient.note, !note.isEmpty { line += AttributedString(" (\(note))") }
+        if done { line.strikethroughStyle = .single }
         return line
     }
 
     /// Step text with mentions turned into blue links and durations into orange ones (markup removed).
-    private static func stepText(_ step: String, step index: Int, groups: [IngredientGroup]) -> AttributedString {
+    /// When `done`, it's plain struck-through text: no links, no colours.
+    private static func stepText(_ step: String, step index: Int, groups: [IngredientGroup], done: Bool) -> AttributedString {
         var result = AttributedString()
         var timerSlot = 0
         for segment in IngredientMentions.segments(in: step, groups: groups) {
@@ -336,17 +396,22 @@ struct RecipeDetailView: View {
                 result += AttributedString(text)
             case let .mention(text, refs):
                 var mention = AttributedString(text)
-                mention.link = IngredientLink.url(for: refs, step: index)
-                mention.foregroundColor = .blue
+                if !done {
+                    mention.link = IngredientLink.url(for: refs, step: index)
+                    mention.foregroundColor = .blue
+                }
                 result += mention
             case .timer(let text, _):
                 var duration = AttributedString(text)
-                duration.link = TimerLink.url(step: index, slot: timerSlot)
-                duration.foregroundColor = .orange
+                if !done {
+                    duration.link = TimerLink.url(step: index, slot: timerSlot)
+                    duration.foregroundColor = .orange
+                }
                 result += duration
                 timerSlot += 1
             }
         }
+        if done { result.strikethroughStyle = .single }
         return result
     }
 

@@ -21,8 +21,12 @@ struct RecipeDetailView: View {
     @State private var loadError: String?
     /// Row briefly tinted after a jump. The token restarts the fade when the same row is hit twice.
     @State private var highlight: (anchor: DetailAnchor, token: UUID)?
-    /// Ingredients a tapped step mention can mean (same name in several groups); drives the picker.
-    @State private var mentionChoice: [IngredientRef]?
+    /// Ingredients a tapped step mention can mean (same name in several groups); drives the picker popover.
+    @State private var mentionChoice: MentionChoice?
+    /// Where the last tap in a step landed (step-text coordinates), to anchor the picker at the word.
+    @State private var lastStepTap: (step: Int, location: CGPoint)?
+    /// Ingredient row whose "which step?" popover is open (ingredient used in several steps).
+    @State private var stepChoice: IngredientRef?
 
     var body: some View {
         Group {
@@ -138,7 +142,7 @@ struct RecipeDetailView: View {
                         Section(Self.title(of: group)) {
                             ForEach(Array(group.ingredients.enumerated()), id: \.offset) { index, ingredient in
                                 let ref = IngredientRef(group: groupIndex, index: index)
-                                ingredientRow(ingredient, usedIn: usages[ref] ?? [], proxy: proxy)
+                                ingredientRow(ingredient, ref: ref, usedIn: usages[ref] ?? [], in: shown, proxy: proxy)
                                     .id(DetailAnchor.ingredient(ref))
                                     .listRowBackground(rowBackground(.ingredient(ref)))
                             }
@@ -154,8 +158,7 @@ struct RecipeDetailView: View {
                                     .font(.headline)
                                     .foregroundStyle(.tint)
                                     .monospacedDigit()
-                                Text(Self.stepText(step, groups: shown.ingredientGroups))
-                                    .tint(.blue)
+                                stepText(step, index: index, in: shown, proxy: proxy)
                             }
                             .id(DetailAnchor.step(index))
                             .listRowBackground(rowBackground(.step(index)))
@@ -171,26 +174,18 @@ struct RecipeDetailView: View {
             }
             // Step mentions are links with an internal URL; everything else (Source) opens normally.
             .environment(\.openURL, OpenURLAction { url in
-                guard let refs = IngredientLink.refs(from: url) else { return .systemAction }
+                guard let (step, refs) = IngredientLink.parse(url) else { return .systemAction }
                 if refs.count == 1 {
                     jump(to: .ingredient(refs[0]), proxy: proxy)
                 } else {
-                    mentionChoice = refs
+                    // Present on the next turn of the main actor, so the tap location recorded by the
+                    // step's gesture (same touch) is in place to anchor the popover at the word.
+                    Task { @MainActor in
+                        mentionChoice = MentionChoice(step: step, refs: refs)
+                    }
                 }
                 return .handled
             })
-            .confirmationDialog(
-                mentionChoiceTitle(in: shown),
-                isPresented: Binding(get: { mentionChoice != nil }, set: { if !$0 { mentionChoice = nil } }),
-                titleVisibility: .visible,
-                presenting: mentionChoice
-            ) { refs in
-                ForEach(refs, id: \.self) { ref in
-                    Button(choiceLabel(for: ref, in: shown)) {
-                        jump(to: .ingredient(ref), proxy: proxy)
-                    }
-                }
-            }
             .task(id: highlight?.token) {
                 guard highlight != nil else { return }
                 try? await Task.sleep(for: .seconds(1.5))
@@ -202,11 +197,15 @@ struct RecipeDetailView: View {
     // MARK: Ingredient links
 
     /// An ingredient line whose name is blue and tappable when steps use it:
-    /// one step → scroll there; several → a menu of steps.
+    /// one step → scroll there; several → a "Which step?" popover listing them.
     @ViewBuilder
-    private func ingredientRow(_ ingredient: Ingredient, usedIn steps: [Int], proxy: ScrollViewProxy) -> some View {
+    private func ingredientRow(
+        _ ingredient: Ingredient, ref: IngredientRef, usedIn steps: [Int], in recipe: Recipe, proxy: ScrollViewProxy
+    ) -> some View {
         let label = Text(Self.ingredientLine(ingredient, linked: !steps.isEmpty))
             .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
         switch steps.count {
         case 0:
             label
@@ -214,14 +213,27 @@ struct RecipeDetailView: View {
             Button { jump(to: .step(steps[0]), proxy: proxy) } label: { label }
                 .accessibilityHint("Shows step \(steps[0] + 1)")
         default:
-            Menu {
-                ForEach(steps, id: \.self) { step in
-                    Button("Step \(step + 1)") { jump(to: .step(step), proxy: proxy) }
+            Button { stepChoice = ref } label: { label }
+                .accessibilityHint("Choose a step that uses it")
+                .popover(
+                    isPresented: Binding(get: { stepChoice == ref }, set: { if !$0 { stepChoice = nil } }),
+                    attachmentAnchor: .rect(.bounds)
+                ) {
+                    ChoiceList(
+                        title: "Which step?",
+                        options: steps.map { step in
+                            ChoiceList.Option(
+                                id: step,
+                                title: String(localized: "Step \(step + 1)"),
+                                subtitle: IngredientMentions.plainText(recipe.steps[step])
+                            )
+                        }
+                    ) { step in
+                        stepChoice = nil
+                        jump(to: .step(step), proxy: proxy)
+                    }
+                    .presentationCompactAdaptation(.popover)
                 }
-            } label: {
-                label
-            }
-            .accessibilityHint("Choose a step that uses it")
         }
     }
 
@@ -234,15 +246,45 @@ struct RecipeDetailView: View {
         highlight?.anchor == anchor ? Color.blue.opacity(0.18) : nil
     }
 
-    private func mentionChoiceTitle(in recipe: Recipe) -> String {
-        guard let ref = mentionChoice?.first, let ingredient = recipe.ingredientGroups.ingredient(at: ref) else { return "" }
-        return "Which \(ingredient.name)?"
+    /// A step's text with blue mention links. Taps are also tracked so that, when a mention is
+    /// ambiguous, the "Which butter?" popover points at the tapped word.
+    private func stepText(_ step: String, index: Int, in recipe: Recipe, proxy: ScrollViewProxy) -> some View {
+        let tapPoint = lastStepTap?.step == index ? lastStepTap?.location ?? .zero : .zero
+        return Text(Self.stepText(step, step: index, groups: recipe.ingredientGroups))
+            .tint(.blue)
+            .simultaneousGesture(SpatialTapGesture().onEnded { value in
+                lastStepTap = (index, value.location)
+            })
+            .popover(
+                isPresented: Binding(
+                    get: { mentionChoice?.step == index },
+                    set: { if !$0 { mentionChoice = nil } }
+                ),
+                attachmentAnchor: .rect(.rect(CGRect(origin: tapPoint, size: .zero).insetBy(dx: -4, dy: -10)))
+            ) {
+                if let choice = mentionChoice {
+                    ChoiceList(
+                        title: mentionChoiceTitle(choice, in: recipe),
+                        options: choice.refs.enumerated().map { position, ref in
+                            ChoiceList.Option(
+                                id: position,
+                                title: Self.title(of: recipe.ingredientGroups[ref.group]),
+                                subtitle: recipe.ingredientGroups.ingredient(at: ref).map { QuantityFormatter.line(for: $0) } ?? ""
+                            )
+                        }
+                    ) { position in
+                        mentionChoice = nil
+                        jump(to: .ingredient(choice.refs[position]), proxy: proxy)
+                    }
+                    .presentationCompactAdaptation(.popover)
+                }
+            }
     }
 
-    /// "Sauce · 30 g butter"
-    private func choiceLabel(for ref: IngredientRef, in recipe: Recipe) -> String {
-        guard let ingredient = recipe.ingredientGroups.ingredient(at: ref) else { return "" }
-        return "\(Self.title(of: recipe.ingredientGroups[ref.group])) · \(QuantityFormatter.line(for: ingredient))"
+    /// "Which butter?"
+    private func mentionChoiceTitle(_ choice: MentionChoice, in recipe: Recipe) -> String {
+        guard let first = choice.refs.first, let ingredient = recipe.ingredientGroups.ingredient(at: first) else { return "" }
+        return String(localized: "Which \(ingredient.name)?")
     }
 
     /// Section title of a group; unnamed groups are "Ingredients".
@@ -263,7 +305,7 @@ struct RecipeDetailView: View {
     }
 
     /// Step text with mentions turned into blue links (markup removed).
-    private static func stepText(_ step: String, groups: [IngredientGroup]) -> AttributedString {
+    private static func stepText(_ step: String, step index: Int, groups: [IngredientGroup]) -> AttributedString {
         var result = AttributedString()
         for segment in IngredientMentions.segments(in: step, groups: groups) {
             switch segment {
@@ -271,7 +313,7 @@ struct RecipeDetailView: View {
                 result += AttributedString(text)
             case let .mention(text, refs):
                 var mention = AttributedString(text)
-                mention.link = IngredientLink.url(for: refs)
+                mention.link = IngredientLink.url(for: refs, step: index)
                 mention.foregroundColor = .blue
                 result += mention
             }
@@ -301,26 +343,79 @@ private enum DetailAnchor: Hashable {
     case step(Int)
 }
 
-/// Internal URL carried by step mentions: `cookerz-ingredient://mention?ref=0.2&ref=1.0`.
+/// An ambiguous step mention waiting for the reader to pick a group.
+private struct MentionChoice: Equatable {
+    var step: Int
+    var refs: [IngredientRef]
+}
+
+/// Small popover menu: a title, then one tappable row per option (title + secondary line).
+/// Used for "Which butter?" (ingredient in several groups) and "Which step?" (ingredient in several steps).
+private struct ChoiceList: View {
+    struct Option: Identifiable {
+        var id: Int
+        var title: String
+        var subtitle: String
+    }
+
+    let title: String
+    let options: [Option]
+    let select: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.headline)
+                .padding(.horizontal)
+                .padding(.vertical, 12)
+            ForEach(options) { option in
+                Divider()
+                Button { select(option.id) } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(option.title)
+                            .font(.body.weight(.semibold))
+                        if !option.subtitle.isEmpty {
+                            Text(option.subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .padding(.vertical, 10)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(minWidth: 240, idealWidth: 300)
+    }
+}
+
+/// Internal URL carried by step mentions: `cookerz-ingredient://mention?step=2&ref=0.2&ref=1.0`.
 private enum IngredientLink {
     static let scheme = "cookerz-ingredient"
 
-    static func url(for refs: [IngredientRef]) -> URL? {
+    static func url(for refs: [IngredientRef], step: Int) -> URL? {
         var components = URLComponents()
         components.scheme = scheme
         components.host = "mention"
-        components.queryItems = refs.map { URLQueryItem(name: "ref", value: "\($0.group).\($0.index)") }
+        components.queryItems = [URLQueryItem(name: "step", value: String(step))]
+            + refs.map { URLQueryItem(name: "ref", value: "\($0.group).\($0.index)") }
         return components.url
     }
 
-    static func refs(from url: URL) -> [IngredientRef]? {
+    /// The step index and ingredient refs of a mention URL; `nil` for any other URL.
+    static func parse(_ url: URL) -> (step: Int, refs: [IngredientRef])? {
         guard url.scheme == scheme,
-              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
-        let refs = items.compactMap { item -> IngredientRef? in
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              let step = items.first(where: { $0.name == "step" })?.value.flatMap({ Int($0) }) else { return nil }
+        let refs = items.filter { $0.name == "ref" }.compactMap { item -> IngredientRef? in
             let parts = (item.value ?? "").split(separator: ".").compactMap { Int($0) }
             return parts.count == 2 ? IngredientRef(group: parts[0], index: parts[1]) : nil
         }
-        return refs.isEmpty ? nil : refs
+        return refs.isEmpty ? nil : (step, refs)
     }
 }
 

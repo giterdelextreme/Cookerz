@@ -87,6 +87,10 @@ struct RecipeImportTests {
         let recipe = try RecipeImport.recipe(fromPasted: RecipeImport.exampleJSON)
         #expect(recipe.title == "Chicken with mushroom cream sauce")
         #expect(recipe.ingredientGroups.map(\.name) == ["Chicken", "Sauce"])
+        // The prompt asks for braces on every mention; the example must follow its own rule.
+        for step in recipe.steps {
+            #expect(step.firstRange(of: /@[^{]/) == nil, "\(step)")
+        }
         let usages = IngredientMentions.usages(in: recipe)
         // Every ingredient of the example is mentioned in at least one step.
         for (g, group) in recipe.ingredientGroups.enumerated() {

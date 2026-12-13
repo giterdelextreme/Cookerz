@@ -17,28 +17,35 @@ extension RecipeImport {
         - "tags" (array of strings): 1 to 4 short lowercase tags (e.g. "vegetarian", "dessert", "quick").
         - "sourceURL" (string): only if a web address of the original recipe is given.
         - "notes" (string): tips, variations or storage advice worth keeping. Omit if none.
-        - "ingredientGroups" (array, required): see below.
+        - "ingredientGroups" (array, required): the ingredients, grouped by sub-recipe. See below.
         - "steps" (array of strings, required): see below.
         Do not add any other field (no "id", "version" or dates).
 
-        ## Ingredients and sub-recipes
-        - Each group is { "name": string, "ingredients": [ ... ] }.
-        - If the recipe has distinct parts (dish and sauce, dough and filling, cake and icing, marinade...), make one group per part with a short name ("Sauce", "Dough"). Otherwise make a single group with "name": "".
-        - Put each ingredient in the group of the part that uses it. If an ingredient is used in two parts, list it in each group with the quantity for that part.
-        - Each ingredient is { "quantity": number, "unit": string, "name": string, "note": string }:
-          - "quantity": a JSON number (0.5, not "1/2" or "½"). Omit it for amounts like "to taste" or "a pinch", and say so in "note".
-          - "unit": a short unit: g, kg, ml, cl, dl, l, tsp, tbsp, or a plain word such as "cup", "pinch", "can". Omit it for countable items ("3 eggs" -> quantity 3, name "eggs").
-          - "name": the ingredient only, lowercase, without quantity or preparation ("onion", "olive oil").
-          - "note": optional preparation or detail ("finely chopped", "at room temperature").
+        ## Sub-recipes (ingredient groups)
+        A sub-recipe is a part of the dish that has its own ingredients: a sauce, a dough, a filling, a marinade, a dressing, a topping, an icing...
+        - Each group is { "name": string, "ingredients": [ ... ] }. Groups appear in the order the parts are first needed.
+        - No distinct parts: use exactly ONE group with "name": "" (empty string).
+        - Distinct parts: one group per part, and EVERY group gets a short name in the recipe's language, without "for the" ("Sauce", "Dough", "Filling"). Do not mix a named group with an unnamed one: ingredients of the main dish go in a group named after it ("Chicken", "Cake", "Salad").
+        - Signs of a sub-recipe in the source: ingredient headings such as "For the sauce:", or a part prepared separately and combined later. Do not create groups for things that are only steps (e.g. "to serve").
+        - Put each ingredient in the group of the part that uses it. If the same ingredient is used in two parts, list it in each group with the quantity for that part (e.g. butter in "Chicken" and in "Sauce").
+        - Never list a sub-recipe itself as an ingredient of another group (no "sauce" ingredient in "Chicken").
+        - Keep two separate groups even when a part is small (e.g. 3 ingredients for a dressing).
+
+        ## Ingredients
+        Each ingredient is { "quantity": number, "unit": string, "name": string, "note": string }:
+        - "quantity": a JSON number (0.5, not "1/2" or "½"). Omit it for amounts like "to taste" or "a pinch", and say so in "note".
+        - "unit": a short unit: g, kg, ml, cl, dl, l, tsp, tbsp, or a plain word such as "cup", "pinch", "can". Omit it for countable items ("3 eggs" -> quantity 3, name "eggs").
+        - "name": the ingredient only, lowercase, without quantity or preparation ("onion", "olive oil").
+        - "note": optional preparation or detail ("finely chopped", "at room temperature").
         - Keep the units of the source. Do not convert between metric and imperial.
 
         ## Steps
-        - Steps follow the order in which you actually cook, NOT one block per group. One step per action or small set of actions. No numbering.
-        - Mark every mention of an ingredient with markup that names it exactly as in its ingredient "name":
-          - one word: @flour
-          - several words: @{olive oil}
-          - same name in more than one group: @{Sauce/butter} (group name, slash, ingredient name)
-        - Write the markup where the ingredient's name would naturally be in the sentence. Do not add quantities in the steps unless the source splits an ingredient ("half of the @sugar").
+        - Steps follow the order in which you actually cook, NOT one block per sub-recipe: if the sauce simmers while the pasta cooks, the steps interleave. One step per action or small set of actions. No numbering.
+        - Mark every mention of an ingredient, ALWAYS with braces, whatever the length of the name:
+          - @{flour}, @{eggs}, @{olive oil}: the text inside the braces is the ingredient's "name", exactly (a plural form is fine).
+          - When the same name exists in more than one group, add the group name and a slash: @{Sauce/butter}, @{Chicken/butter}. Use this only for names that appear in several groups.
+        - Write the markup where the ingredient's name would naturally be in the sentence. Do not add quantities in the steps unless the source splits an ingredient ("half of the @{sugar}").
+        - A finished sub-recipe mentioned in a step ("pour the sauce over the chicken") is plain text, not markup.
 
         ## General
         - Keep the language of the source recipe.
@@ -78,12 +85,12 @@ extension RecipeImport {
             }
           ],
           "steps": [
-            "Season the @{chicken breasts} with @salt and @pepper.",
+            "Season the @{chicken breasts} with @{salt} and @{pepper}.",
             "Heat the @{olive oil} and the @{Chicken/butter} in a large pan and cook the @{chicken breasts} for 6 to 7 minutes per side. Keep warm.",
-            "In the same pan, melt the @{Sauce/butter} and soften the @shallot for 2 minutes.",
-            "Add the @mushrooms and cook until golden, about 5 minutes.",
-            "Deglaze with the @{white wine}, stir in the @cream and simmer for 3 minutes.",
-            "Slice the chicken, pour the sauce over it and sprinkle with @parsley."
+            "In the same pan, melt the @{Sauce/butter} and soften the @{shallot} for 2 minutes.",
+            "Add the @{mushrooms} and cook until golden, about 5 minutes.",
+            "Deglaze with the @{white wine}, stir in the @{cream} and simmer for 3 minutes.",
+            "Slice the chicken, pour the sauce over it and sprinkle with @{parsley}."
           ]
         }
         ```
@@ -125,12 +132,12 @@ extension RecipeImport {
             }
           ],
           "steps": [
-            "Season the @{chicken breasts} with @salt and @pepper.",
+            "Season the @{chicken breasts} with @{salt} and @{pepper}.",
             "Heat the @{olive oil} and the @{Chicken/butter} in a large pan and cook the @{chicken breasts} for 6 to 7 minutes per side. Keep warm.",
-            "In the same pan, melt the @{Sauce/butter} and soften the @shallot for 2 minutes.",
-            "Add the @mushrooms and cook until golden, about 5 minutes.",
-            "Deglaze with the @{white wine}, stir in the @cream and simmer for 3 minutes.",
-            "Slice the chicken, pour the sauce over it and sprinkle with @parsley."
+            "In the same pan, melt the @{Sauce/butter} and soften the @{shallot} for 2 minutes.",
+            "Add the @{mushrooms} and cook until golden, about 5 minutes.",
+            "Deglaze with the @{white wine}, stir in the @{cream} and simmer for 3 minutes.",
+            "Slice the chicken, pour the sauce over it and sprinkle with @{parsley}."
           ]
         }
         """

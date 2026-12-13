@@ -140,7 +140,7 @@ struct IngredientMentionsTests {
     }
 
     @Test func markupForInsertion() {
-        #expect(IngredientMentions.markup(for: Self.spaghetti, in: Self.groups) == "@spaghetti")
+        #expect(IngredientMentions.markup(for: Self.spaghetti, in: Self.groups) == "@{spaghetti}")
         #expect(IngredientMentions.markup(for: Self.oliveOil, in: Self.groups) == "@{olive oil}")
         #expect(IngredientMentions.markup(for: Self.sauceButter, in: Self.groups) == "@{Sauce/Butter}")
         #expect(IngredientMentions.markup(for: IngredientRef(group: 5, index: 0), in: Self.groups) == "")

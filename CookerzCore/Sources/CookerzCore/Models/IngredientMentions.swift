@@ -63,8 +63,8 @@ public enum IngredientMentions {
         return usages
     }
 
-    /// The markup that links to `ref`: `@flour`, `@{olive oil}`, or `@{Sauce/butter}` when
-    /// another group has an ingredient with the same name.
+    /// The markup that links to `ref`, always braced: `@{flour}`, `@{olive oil}`, or
+    /// `@{Sauce/butter}` when another group has an ingredient with the same name.
     public static func markup(for ref: IngredientRef, in groups: [IngredientGroup]) -> String {
         guard let ingredient = groups.ingredient(at: ref) else { return "" }
         let name = ingredient.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -77,7 +77,6 @@ public enum IngredientMentions {
         if isAmbiguous {
             return "@{\(groups[ref.group].name.trimmingCharacters(in: .whitespacesAndNewlines))/\(name)}"
         }
-        if isSingleWord(name) { return "@\(name)" }
         return "@{\(name)}"
     }
 
@@ -174,12 +173,6 @@ public enum IngredientMentions {
 
     private static func isWordCharacter(_ c: Character) -> Bool {
         c.isLetter || c.isNumber || c == "-"
-    }
-
-    private static func isSingleWord(_ name: String) -> Bool {
-        guard let first = name.first, let last = name.last,
-              first.isLetter || first.isNumber, last.isLetter || last.isNumber else { return false }
-        return name.allSatisfy(isWordCharacter)
     }
 
     // MARK: Markup resolution

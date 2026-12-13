@@ -8,7 +8,7 @@ No subscription, no server, no third-party dependencies.
 
 - **Recipes**: title, description, structured ingredients (quantity, unit, name, note), steps, prep and cook time, servings, tags, source URL.
 - **Sub-recipes**: ingredients can be split into named groups ("Dish", "Sauce"). Steps stay one shared list in cooking order.
-- **Ingredient links**: ingredients mentioned in steps are shown in blue. Tapping one scrolls to it in the ingredient list, and tapping a blue ingredient name scrolls to the step(s) that use it. In step text, `@flour`, `@{olive oil}` and `@{Sauce/butter}` link explicitly; other ingredient names are detected automatically (ignoring case, accents and simple plurals). The `@` button on each step in the editor inserts the markup.
+- **Ingredient links**: ingredients mentioned in steps are shown in blue. Tapping one scrolls to it in the ingredient list, and tapping a blue ingredient name scrolls to the step(s) that use it. In step text, `@{flour}`, `@{olive oil}` and `@{Sauce/butter}` link explicitly (`@flour` is also accepted); other ingredient names are detected automatically (ignoring case, accents and simple plurals). The `@` button on each step in the editor inserts the markup.
 - **AI import**: "Paste Recipe JSON" creates a recipe from JSON produced by an AI assistant using the Cookerz prompt (`docs/ai-recipe-prompt.md`, also copyable from the app) or the skill in `docs/skills/cookerz-recipe/`.
 - **Photos**: from the photo library or the camera. They are downscaled on save to a ~256 px thumbnail and a ~1024 px detail image, both HEIC.
 - **Search**: ranked full-text search (SQLite FTS5) with prefix matching as you type. It ignores accents and case ("creme" finds "Crème").

@@ -200,7 +200,7 @@ struct RecipeEditorView: View {
         } header: {
             Text("Steps")
         } footer: {
-            Text("Ingredient names are linked automatically. To link one explicitly, write @flour, @{olive oil}, or @{Sauce/butter} for a specific sub-recipe, or use the @ button.")
+            Text("Ingredient names are linked automatically. To link one explicitly, write @{flour}, @{olive oil}, or @{Sauce/butter} for a specific sub-recipe, or use the @ button.")
         }
     }
 

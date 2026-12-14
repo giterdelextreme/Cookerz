@@ -1,8 +1,8 @@
 # Cookerz
 
-A native, lightweight cooking app for iPhone (macOS later). This repository is the **proof of concept**: store, index, search and scale recipes, each with a small photo, using as few resources as possible.
+A native, lightweight cooking app for iPhone (it also builds for macOS). This repository is the **proof of concept**: store, index, search and scale recipes, each with a small photo, using as few resources as possible.
 
-No subscription, no server, no third-party dependencies.
+No subscription, no server (sync goes through your own iCloud Drive), no third-party dependencies.
 
 ## Features (POC)
 
@@ -17,6 +17,8 @@ No subscription, no server, no third-party dependencies.
 - **Step timers**: durations in steps ("3 minutes") get a clock button that starts a timer. Several timers can run at once and are shown in a tray at the bottom of the screen, with an alarm when they finish.
 - **Checking off while cooking**: tap an ingredient's circle or a step's number to cross it out. Checking a step also checks its ingredients once every step using them is done. Progress is kept in memory only.
 - **Grocery list** (Groceries tab): the cart button on a recipe adds all its ingredients at the servings shown; while the recipe is on the list, the button is a filled cart and tapping it removes them again (a recipe is never added twice). Each ingredient gets one line, even when it appears several times in a recipe or in several recipes (names match ignoring case, accents and simple plurals). Amounts are added when their units allow it (g with kg, spoons with ml/cl/dl/l, identical other units, counts) and otherwise shown side by side ("100 g + 2 tbsp butter"). The recipes that need a line are listed under it, with each one's share. Tap a line to cross it off; checked lines move to the bottom and are never merged into again. Lines can also be typed by hand, swiped away, cleared once checked, removed per recipe, or all cleared at once.
+- **Pantry** (Pantry tab): everything at home, each item made of packs with their own amount, unit, and optional expiry and opened dates. Items also have notes, a buy link and a low-stock threshold. The list is sorted by expiry and colour-coded, and the tab badge counts expiring items. "Add Pack" is prefilled from the last pack. "Put Away" on the grocery list moves checked lines into the pantry. Recipes mark ingredients that are at home, and "Done Cooking" subtracts what was used, earliest-expiring packs first. Expiry reminders are sent daily at 9:00, a chosen number of days ahead.
+- **iCloud folder sync** (••• → Settings): pick a folder in iCloud Drive to use the same recipes, grocery list and pantry on all your devices. To share with someone, share the folder from the Files app and pick it in Cookerz on their device. Pull down on any list, or come back to the app, to pick up changes; only the items that changed are read. Without a folder, everything stays on the device.
 - **Debug tools** (debug builds only): seed 1,000 or 10,000 fake recipes and time index rebuilds and searches.
 
 ### Scaling rules
@@ -96,7 +98,6 @@ In Instruments, the app's signposts appear under the subsystem `alan.cookerz` ("
 
 Not part of the POC, but the design leaves room for:
 
-- Pantry with expiry dates and buy links
 - Meal calendar tied to the pantry and the grocery list (recipes sent to the list will first be checked against the pantry)
 - Share-sheet import using a language model, website parsing
 - Personal notes UI (the `notes` field already exists)

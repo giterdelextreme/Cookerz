@@ -29,24 +29,49 @@ final class AppModel {
     @ObservationIgnored let groceryStore: GroceryStore?
     /// Last pending grocery save; each save waits for the previous one so the newest list wins.
     @ObservationIgnored private var grocerySave: Task<Void, Never>?
+    /// Everything at home, saved to `Pantry.sqlite` (only changed products are written).
+    private(set) var pantry = Pantry()
+    @ObservationIgnored let pantryStore: PantryStore?
+    /// Last pending pantry write; each waits for the previous one so writes land in order.
+    @ObservationIgnored private var pantrySave: Task<Void, Never>?
+    /// Expiry notifications and their settings.
+    let pantryReminders: PantryReminders
 
     @ObservationIgnored private let signposter = OSSignposter(subsystem: "alan.cookerz", category: "Performance")
 
-    init(library: RecipeLibrary?, groceryStore: GroceryStore? = nil, timers: CookingTimers = CookingTimers()) {
+    init(
+        library: RecipeLibrary?, groceryStore: GroceryStore? = nil, pantryStore: PantryStore? = nil,
+        timers: CookingTimers = CookingTimers(), pantryReminders: PantryReminders = PantryReminders()
+    ) {
         self.library = library
         self.groceryStore = groceryStore
+        self.pantryStore = pantryStore
         self.timers = timers
+        self.pantryReminders = pantryReminders
         timers.reportError = { [weak self] message in self?.errorMessage = message }
+        pantryReminders.reportError = { [weak self] message in self?.errorMessage = message }
     }
 
     /// Opens the library at the default location (`Application Support/Cookerz/`).
     static func makeDefault() -> AppModel {
         do {
             let root = try RecipeLibrary.defaultRootDirectory()
-            return AppModel(
+            // The pantry failing to open must not take the recipes down with it.
+            let pantryStore: PantryStore?
+            var pantryError: String?
+            do {
+                pantryStore = try PantryStore(fileURL: RecipeLibrary.pantryURL(root: root))
+            } catch {
+                pantryStore = nil
+                pantryError = "Could not open the pantry: \(error.localizedDescription)"
+            }
+            let model = AppModel(
                 library: try RecipeLibrary(rootDirectory: root),
-                groceryStore: GroceryStore(fileURL: RecipeLibrary.groceryListURL(root: root))
+                groceryStore: GroceryStore(fileURL: RecipeLibrary.groceryListURL(root: root)),
+                pantryStore: pantryStore
             )
+            model.errorMessage = pantryError
+            return model
         } catch {
             let model = AppModel(library: nil)
             model.errorMessage = "Could not open the recipe library: \(error.localizedDescription)"
@@ -63,6 +88,7 @@ final class AppModel {
         guard !hasStarted, let library else { return }
         hasStarted = true
         await loadGroceries()
+        await loadPantry()
         let state = signposter.beginInterval("Index check")
         do {
             try await library.rebuildIndexIfStale()
@@ -218,6 +244,84 @@ final class AppModel {
         return result
     }
 
+    // MARK: Pantry
+
+    /// Inserts or replaces a product (after editing it).
+    func savePantryProduct(_ product: PantryProduct) {
+        pantry.upsert(product)
+        persistPantry(saving: [product])
+    }
+
+    func deletePantryProduct(_ id: PantryProduct.ID) {
+        pantry.remove(id)
+        persistPantry(deleting: id)
+    }
+
+    /// Adds a pack to the product matching `name` (or a new product).
+    func addPantryBatch(name: String, quantity: Double?, unit: String?, expiresOn: PantryDay?) {
+        guard let product = pantry.addBatch(name: name, quantity: quantity, unit: unit,
+                                            expiresOn: expiresOn, now: Recipe.timestamp()) else { return }
+        persistPantry(saving: [product])
+    }
+
+    /// Puts products on the grocery list, skipping those already there (unchecked).
+    /// - Returns: how many were added.
+    @discardableResult
+    func addToGroceries(_ products: [PantryProduct]) -> Int {
+        updateGroceries { list in
+            products.reduce(0) { count, product in
+                guard !list.containsUnchecked(named: product.name), list.addManual(product.name) else { return count }
+                return count + 1
+            }
+        }
+    }
+
+    /// Moves bought grocery lines into the pantry: each becomes a pack, then leaves the list.
+    func putAway(_ lines: [PutAwayLine]) {
+        var changed: [PantryProduct.ID] = []
+        let now = Recipe.timestamp()
+        for line in lines {
+            guard let product = pantry.addBatch(name: line.name, quantity: line.quantity, unit: line.unit,
+                                                expiresOn: line.expiresOn, now: now) else { continue }
+            if !changed.contains(product.id) { changed.append(product.id) }
+        }
+        persistPantry(saving: changed.compactMap { pantry.product(id: $0) })
+        updateGroceries { list in
+            for line in lines { list.remove(line.groceryID) }
+        }
+    }
+
+    /// Subtracts what was used from the pantry and clears the recipe's checkmarks.
+    func finishCooking(recipeID: UUID, deductions: [PantryDeduction]) {
+        persistPantry(saving: pantry.apply(deductions))
+        resetProgress(for: recipeID)
+    }
+
+    private func loadPantry() async {
+        guard let pantryStore else { return }
+        do {
+            pantry = Pantry(products: try await pantryStore.loadAll())
+        } catch {
+            errorMessage = "Could not open the pantry: \(error.localizedDescription)"
+        }
+        pantryReminders.reschedule(for: pantry)
+    }
+
+    /// Writes changed products in the background, after any earlier write, and refreshes reminders.
+    private func persistPantry(saving products: [PantryProduct] = [], deleting id: PantryProduct.ID? = nil) {
+        pantryReminders.reschedule(for: pantry)
+        guard let pantryStore, !products.isEmpty || id != nil else { return }
+        pantrySave = Task { [previous = pantrySave] in
+            await previous?.value
+            do {
+                try await pantryStore.save(products)
+                if let id { try await pantryStore.delete(id) }
+            } catch {
+                errorMessage = "Could not save the pantry: \(error.localizedDescription)"
+            }
+        }
+    }
+
     // MARK: Images
 
     /// List thumbnail, decoded off the main actor at display size and cached.
@@ -234,6 +338,15 @@ final class AppModel {
         guard let library else { return nil }
         return await ImageProcessor.loadImage(at: library.store.photoURL(for: id), maxPixelSize: ImageProcessor.photoMaxPixelSize)
     }
+}
+
+/// A bought grocery line on its way to the pantry (edited in the Put Away sheet).
+struct PutAwayLine {
+    var groceryID: GroceryItem.ID
+    var name: String
+    var quantity: Double?
+    var unit: String?
+    var expiresOn: PantryDay?
 }
 
 /// What the cook has checked off in one recipe: steps done, ingredients no longer needed.

@@ -8,7 +8,7 @@
 import CookerzCore
 import SwiftUI
 
-/// Root view: Recipes and Groceries tabs, each with the cooking timer tray, and app-wide error alerts.
+/// Root view: Recipes, Groceries and Pantry tabs, each with the cooking timer tray, and app-wide error alerts.
 struct ContentView: View {
     @Environment(AppModel.self) private var model
 
@@ -23,6 +23,12 @@ struct ContentView: View {
                     .safeAreaInset(edge: .bottom, spacing: 0) { TimerTray() }
             }
             .badge(model.groceries.uncheckedCount)
+            Tab("Pantry", systemImage: "cabinet") {
+                PantryListView()
+                    .safeAreaInset(edge: .bottom, spacing: 0) { TimerTray() }
+            }
+            // Expired or expiring within the reminder window.
+            .badge(model.pantry.expiring(warningDays: model.pantryReminders.leadDays).count)
         }
         .alert("Something Went Wrong", isPresented: Binding(
             get: { model.errorMessage != nil },

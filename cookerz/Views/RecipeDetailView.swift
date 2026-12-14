@@ -2,6 +2,7 @@ import CookerzCore
 import SwiftUI
 
 /// Detail screen: photo, ingredients by group (scalable), steps.
+/// Ingredients found in the pantry carry a small cabinet marker (dimmed when there isn't enough).
 ///
 /// Ingredients mentioned in steps are linked both ways: a blue mention in a step scrolls to
 /// the ingredient; a blue ingredient name scrolls to the step(s) using it.
@@ -30,6 +31,7 @@ struct RecipeDetailView: View {
     @State private var stepChoice: IngredientRef?
     /// Bumped whenever the recipe is added to or removed from the grocery list (drives the haptic).
     @State private var groceryChangeCount = 0
+    @State private var isFinishingCooking = false
 
     var body: some View {
         Group {
@@ -53,6 +55,10 @@ struct RecipeDetailView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Edit") { isEditing = true }
+                }
+                // Prominent once cooking has started, otherwise tucked in the menu.
+                ToolbarItem(placement: model.progress(for: id).isEmpty ? .secondaryAction : .primaryAction) {
+                    Button("Done Cooking", systemImage: "fork.knife.circle") { isFinishingCooking = true }
                 }
                 if !model.progress(for: id).isEmpty {
                     ToolbarItem(placement: .secondaryAction) {
@@ -83,6 +89,11 @@ struct RecipeDetailView: View {
                     model.resetProgress(for: id)
                     Task { photo = await model.photo(for: id) }
                 }
+            }
+        }
+        .sheet(isPresented: $isFinishingCooking) {
+            if let recipe {
+                DoneCookingSheet(recipe: displayed(recipe), pantry: model.pantry)
             }
         }
         .sensoryFeedback(.success, trigger: groceryChangeCount)
@@ -257,6 +268,9 @@ struct RecipeDetailView: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             CheckButton(isOn: done) { model.toggleIngredient(ref, recipeID: recipe.id) }
             ingredientLink(ingredient, ref: ref, usedIn: steps, in: recipe, done: done, proxy: proxy)
+            if !done, let stock = model.pantry.stock(for: ingredient) {
+                PantryMarker(stock: stock)
+            }
         }
     }
 
@@ -681,5 +695,18 @@ private struct MetadataLine: View {
 
     private func format(_ minutes: Int) -> String {
         Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+    }
+}
+
+/// Shows that an ingredient is in the pantry: filled when there's enough (or the amounts can't
+/// be compared), dimmed outline when there isn't enough.
+private struct PantryMarker: View {
+    let stock: PantryStock
+
+    var body: some View {
+        Image(systemName: stock == .notEnough ? "cabinet" : "cabinet.fill")
+            .font(.caption)
+            .foregroundStyle(stock == .notEnough ? Color.secondary : Color.green)
+            .accessibilityLabel(stock == .notEnough ? Text("In pantry, not enough") : Text("In pantry"))
     }
 }

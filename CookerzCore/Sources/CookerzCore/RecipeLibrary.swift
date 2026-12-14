@@ -7,6 +7,7 @@ import Foundation
 /// Recipes/<uuid>/recipe.json, thumb.heic, photo.heic
 /// Index/index.sqlite        (local only, safe to delete)
 /// GroceryList.json          (see `GroceryStore`)
+/// Pantry.sqlite             (see `PantryStore`, source of truth: never deleted)
 /// ```
 /// Every write goes to the store first, then incrementally to the index.
 public struct RecipeLibrary: Sendable {
@@ -35,6 +36,11 @@ public struct RecipeLibrary: Sendable {
     /// Location of the grocery list below `rootDirectory`.
     public static func groceryListURL(root rootDirectory: URL) -> URL {
         rootDirectory.appending(path: "GroceryList.json", directoryHint: .notDirectory)
+    }
+
+    /// Location of the pantry database below `rootDirectory`.
+    public static func pantryURL(root rootDirectory: URL) -> URL {
+        rootDirectory.appending(path: "Pantry.sqlite", directoryHint: .notDirectory)
     }
 
     /// Rebuilds the index only when it disagrees with the store (missing, deleted, or

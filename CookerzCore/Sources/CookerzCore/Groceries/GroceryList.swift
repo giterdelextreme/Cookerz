@@ -104,6 +104,11 @@ public struct GroceryList: Codable, Sendable, Hashable {
         items.contains { !$0.isChecked && $0.contributions.contains { $0.recipeID == recipeID } }
     }
 
+    /// Whether an unchecked line already covers this name (same matching as merging).
+    public func containsUnchecked(named name: String) -> Bool {
+        items.contains { !$0.isChecked && Self.namesMatch($0.name, name) }
+    }
+
     /// Unchecked lines in the order added, then checked lines in the order they were checked.
     public var displayOrder: [GroceryItem] {
         let unchecked = items.filter { !$0.isChecked }
@@ -176,41 +181,13 @@ public struct GroceryItem: Codable, Sendable, Hashable, Identifiable {
     /// other units and counts are added and rounded to 0.01. Unquantified contributions
     /// ("salt") don't count; if none is quantified, the array is empty.
     public var totals: [Ingredient] {
-        var families: [UnitFamily] = []
-        var byFamily: [UnitFamily: [(quantity: Double, unit: String?)]] = [:]
-        for c in contributions {
-            guard let quantity = c.quantity else { continue }
-            let family = UnitFamily(c.unit)
-            if byFamily[family] == nil { families.append(family) }
-            byFamily[family, default: []].append((quantity, c.unit))
-        }
-        return families.compactMap { family in
-            byFamily[family].flatMap { total(of: $0) }
-        }
+        AmountSum.totals(contributions.map { ($0.quantity, $0.unit) }, name: name)
     }
 
     /// The amount part of the line, e.g. "500 g" or "100 g + 2 tbsp"; `nil` when nothing is quantified.
     public func amount(locale: Locale = .current) -> String? {
         let parts = totals.compactMap { QuantityFormatter.amount(for: $0, locale: locale) }
         return parts.isEmpty ? nil : parts.joined(separator: " + ")
-    }
-
-    /// Sum of quantities that all belong to one unit family.
-    private func total(of quantified: [(quantity: Double, unit: String?)]) -> Ingredient? {
-        guard let first = quantified.first else { return nil }
-        if quantified.count == 1 {
-            return Ingredient(quantity: first.quantity, unit: first.unit, name: name)
-        }
-        if let unit = first.unit.flatMap(KitchenUnit.init(recognizing:)) {
-            // Same family, so every unit is recognised; base = ml or g.
-            let base = quantified.reduce(0.0) { sum, c in
-                sum + c.quantity * (c.unit.flatMap(KitchenUnit.init(recognizing:))?.baseAmount ?? 1)
-            }
-            let (value, outUnit) = IngredientScaler.usableAmount(base: base, from: unit)
-            return Ingredient(quantity: value, unit: outUnit.rawValue, name: name)
-        }
-        let sum = quantified.reduce(0.0) { $0 + $1.quantity }
-        return Ingredient(quantity: IngredientScaler.round(sum, step: 0.01), unit: first.unit, name: name)
     }
 }
 
@@ -247,5 +224,55 @@ enum UnitFamily: Hashable {
         case .spoon, .metricVolume: self = .volume
         case nil: self = .other(KitchenUnit.normalize(unit))
         }
+    }
+}
+
+/// Adds amounts up per unit family (shared by grocery lines and pantry products).
+enum AmountSum {
+    /// One total per unit family, in the order first seen. A family with a single amount keeps
+    /// it exactly as entered; several are summed: mass and volume in base units, then converted
+    /// to a usable unit (like scaling); other units and counts are added and rounded to 0.01.
+    /// Unquantified amounts are ignored.
+    static func totals(_ amounts: [(quantity: Double?, unit: String?)], name: String) -> [Ingredient] {
+        var families: [UnitFamily] = []
+        var byFamily: [UnitFamily: [(quantity: Double, unit: String?)]] = [:]
+        for amount in amounts {
+            guard let quantity = amount.quantity else { continue }
+            let family = UnitFamily(amount.unit)
+            if byFamily[family] == nil { families.append(family) }
+            byFamily[family, default: []].append((quantity, amount.unit))
+        }
+        return families.compactMap { family in
+            byFamily[family].flatMap { total(of: $0, name: name) }
+        }
+    }
+
+    /// Sum of quantities that all belong to one unit family.
+    private static func total(of quantified: [(quantity: Double, unit: String?)], name: String) -> Ingredient? {
+        guard let first = quantified.first else { return nil }
+        if quantified.count == 1 {
+            return Ingredient(quantity: first.quantity, unit: first.unit, name: name)
+        }
+        if let unit = first.unit.flatMap(KitchenUnit.init(recognizing:)) {
+            let (value, outUnit) = IngredientScaler.usableAmount(base: baseAmount(quantified), from: unit)
+            return Ingredient(quantity: value, unit: outUnit.rawValue, name: name)
+        }
+        let sum = quantified.reduce(0.0) { $0 + $1.quantity }
+        return Ingredient(quantity: IngredientScaler.round(sum, step: 0.01), unit: first.unit, name: name)
+    }
+
+    /// Amount in the family's base unit (ml or g); unrecognised units count as-is.
+    static func baseAmount(_ quantified: [(quantity: Double, unit: String?)]) -> Double {
+        quantified.reduce(0.0) { sum, c in
+            sum + c.quantity * (c.unit.flatMap(KitchenUnit.init(recognizing:))?.baseAmount ?? 1)
+        }
+    }
+
+    /// `quantity` of `unit` expressed in `target` (same family), or `nil` when they can't be compared.
+    static func convert(_ quantity: Double, from unit: String?, to target: String?) -> Double? {
+        guard UnitFamily(unit) == UnitFamily(target) else { return nil }
+        guard let from = unit.flatMap(KitchenUnit.init(recognizing:)),
+              let to = target.flatMap(KitchenUnit.init(recognizing:)) else { return quantity }
+        return quantity * from.baseAmount / to.baseAmount
     }
 }

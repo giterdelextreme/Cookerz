@@ -8,6 +8,7 @@ struct GroceryListView: View {
     @State private var newItem = ""
     @FocusState private var isAddingItem: Bool
     @State private var isConfirmingClearAll = false
+    @State private var isPuttingAway = false
 
     var body: some View {
         NavigationStack {
@@ -41,6 +42,10 @@ struct GroceryListView: View {
             .scrollDismissesKeyboard(.immediately)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
+                    Button("Put Away", systemImage: "cabinet") { isPuttingAway = true }
+                        .disabled(!model.groceries.items.contains(where: \.isChecked))
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Button("Clear Checked", systemImage: "checkmark.circle.badge.xmark") {
                         withAnimation { model.removeCheckedGroceries() }
                     }
@@ -66,6 +71,9 @@ struct GroceryListView: View {
                     Button("Done") { isAddingItem = false }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
+            }
+            .sheet(isPresented: $isPuttingAway) {
+                PutAwaySheet(items: model.groceries.displayOrder.filter(\.isChecked), pantry: model.pantry)
             }
             .confirmationDialog("Clear the whole grocery list?", isPresented: $isConfirmingClearAll,
                                 titleVisibility: .visible) {

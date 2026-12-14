@@ -59,7 +59,9 @@ public enum ImageProcessor {
     /// Runs off the caller's actor so list scrolling never decodes on the main thread.
     @concurrent
     public static func loadImage(at url: URL, maxPixelSize: Int) async -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
+        // Recipes without a photo have no image files; check first so ImageIO doesn't log an error.
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)),
+              let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
         return downsample(source, maxPixelSize: maxPixelSize)
     }
 

@@ -34,7 +34,7 @@ struct RecipeGeneratorTests {
 
         #expect(await library.store.fingerprint().count == 120)
         #expect(try await library.search("").count == 120)
-        #expect(try await library.rebuildIndexIfStale() == false)
+        #expect(try await library.syncIndex().isEmpty)
 
         let first = try #require(try await library.search("").first)
         #expect(FileManager.default.fileExists(atPath: library.store.thumbnailURL(for: first.id).path(percentEncoded: false)))

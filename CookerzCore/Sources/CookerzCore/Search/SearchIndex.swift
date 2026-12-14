@@ -112,6 +112,19 @@ public actor SearchIndex {
         try db.transaction { try removeRow(id) }
     }
 
+    /// Re-indexes changed recipes and drops removed ones in a single transaction.
+    public func update(upserting recipes: [StoredRecipe], removing ids: [UUID]) throws {
+        guard !recipes.isEmpty || !ids.isEmpty else { return }
+        try db.transaction {
+            for id in ids { try removeRow(id) }
+            let statements = try Inserts(db)
+            for stored in recipes {
+                try removeRow(stored.recipe.id)
+                try insert(stored.recipe, modificationDate: stored.modificationDate, statements: statements)
+            }
+        }
+    }
+
     /// Replaces the whole index with `recipes` in a single transaction.
     public func rebuild(from recipes: [StoredRecipe]) throws {
         try db.transaction {
@@ -252,6 +265,18 @@ public actor SearchIndex {
             count: Int(statement.int(0)),
             latestModification: statement.isNull(1) ? nil : Date(timeIntervalSinceReferenceDate: statement.double(1))
         )
+    }
+
+    /// Each indexed recipe's `recipe.json` modification date when it was indexed: this
+    /// device's manifest for recipes (refreshes compare it with the files' current dates).
+    public func modificationDates() throws -> [UUID: Date] {
+        let statement = try db.prepare("SELECT id, mtime FROM recipe")
+        var dates: [UUID: Date] = [:]
+        while try statement.step() {
+            guard let id = UUID(uuidString: statement.text(0)) else { continue }
+            dates[id] = Date(timeIntervalSinceReferenceDate: statement.double(1))
+        }
+        return dates
     }
 
     /// Turns user input into an FTS5 expression: every word becomes a quoted prefix term,

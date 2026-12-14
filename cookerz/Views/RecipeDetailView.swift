@@ -14,6 +14,12 @@ struct RecipeDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var recipe: Recipe?
+
+    /// Reload trigger: the recipe, and how often it changed on disk since launch.
+    private struct LoadKey: Equatable {
+        var id: UUID
+        var revision: Int
+    }
     @State private var photo: CGImage?
     /// Servings currently shown; `nil` means "as stored". Never persisted unless the user saves.
     @State private var targetServings: Int?
@@ -97,7 +103,8 @@ struct RecipeDetailView: View {
             }
         }
         .sensoryFeedback(.success, trigger: groceryChangeCount)
-        .task(id: id) {
+        // Also reloads when another device changes this recipe (picked up by a refresh).
+        .task(id: LoadKey(id: id, revision: model.recipeRevisions[id] ?? 0)) {
             do {
                 recipe = try await model.load(id)
                 photo = await model.photo(for: id)

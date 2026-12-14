@@ -1,6 +1,6 @@
 import Foundation
 
-/// The shopping list, stored as `GroceryList.json` next to `Recipes/`.
+/// The shopping list, stored one line per file in `Groceries/` (see `GroceryStore`).
 ///
 /// Ingredients sent from recipes are merged into one line when their names match
 /// (ignoring case, accents and simple plurals), also within one recipe. Amounts are summed
@@ -44,7 +44,7 @@ public struct GroceryList: Codable, Sendable, Hashable {
             }) {
                 items[index].contributions.append(contribution)
             } else {
-                items.append(GroceryItem(name: name, contributions: [contribution]))
+                items.append(GroceryItem(name: name, contributions: [contribution], position: nextPosition))
             }
             added += 1
         }
@@ -57,8 +57,34 @@ public struct GroceryList: Codable, Sendable, Hashable {
     public mutating func addManual(_ text: String) -> Bool {
         let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return false }
-        items.append(GroceryItem(name: name, contributions: [GroceryContribution()]))
+        items.append(GroceryItem(name: name, contributions: [GroceryContribution()], position: nextPosition))
         return true
+    }
+
+    /// Position for a line appended now.
+    private var nextPosition: Int {
+        (items.map(\.position).max() ?? 0) + 1
+    }
+
+    // MARK: Syncing
+
+    /// Builds a list from stored lines, in the order they were added.
+    public init(storedItems: [GroceryItem]) {
+        self.init(items: storedItems.sorted(by: GroceryItem.addedBefore))
+    }
+
+    /// Applies lines added, changed or removed on another device.
+    public mutating func apply(_ changes: FolderChanges<GroceryItem>) {
+        let removed = Set(changes.removed)
+        items.removeAll { removed.contains($0.id) }
+        for item in changes.upserted {
+            if let index = items.firstIndex(where: { $0.id == item.id }) {
+                items[index] = item
+            } else {
+                items.append(item)
+            }
+        }
+        items.sort(by: GroceryItem.addedBefore)
     }
 
     // MARK: Editing
@@ -151,12 +177,37 @@ public struct GroceryItem: Codable, Sendable, Hashable, Identifiable {
     public var contributions: [GroceryContribution]
     /// When the line was crossed off; `nil` while still to buy.
     public var checkedAt: Date?
+    /// Order in which lines were added (each line is its own file, so the order is stored
+    /// per line). Two devices adding at once may pick the same value; the id breaks the tie.
+    public var position: Int
 
-    public init(id: UUID = UUID(), name: String, contributions: [GroceryContribution], checkedAt: Date? = nil) {
+    public init(
+        id: UUID = UUID(), name: String, contributions: [GroceryContribution],
+        checkedAt: Date? = nil, position: Int = 0
+    ) {
         self.id = id
         self.name = name
         self.contributions = contributions
         self.checkedAt = checkedAt
+        self.position = position
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, contributions, checkedAt, position
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        contributions = try container.decode([GroceryContribution].self, forKey: .contributions)
+        checkedAt = try container.decodeIfPresent(Date.self, forKey: .checkedAt)
+        // Lines saved inside the old single-file list have no position (their array order is used).
+        position = try container.decodeIfPresent(Int.self, forKey: .position) ?? 0
+    }
+
+    static func addedBefore(_ a: GroceryItem, _ b: GroceryItem) -> Bool {
+        (a.position, a.id.uuidString) < (b.position, b.id.uuidString)
     }
 
     public var isChecked: Bool { checkedAt != nil }

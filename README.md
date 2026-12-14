@@ -38,30 +38,33 @@ CookerzCore/            Local Swift package: all platform-neutral logic (shared 
   Models/               Recipe, IngredientGroup, Ingredient (Codable, Sendable, schema `version` 2); IngredientMentions (step links)
   Import/               RecipeImport: pasted AI JSON → new Recipe; the AI prompt text
   Storage/RecipeStore   actor; one folder per recipe = source of truth
-  Groceries/            GroceryList (merging, ordering) and GroceryStore (GroceryList.json)
+  Storage/FileAccess    Coordinated file I/O for iCloud, per-item JSON folders, manifest diff, merge between roots
+  Groceries/            GroceryList (merging, ordering) and GroceryStore (one JSON per line)
+  Pantry/               Pantry model and PantryStore (one JSON per product)
   Search/SearchIndex    actor; SQLite FTS5 over the system SQLite C API (rebuildable cache)
   Images/ImageProcessor ImageIO downsampling + HEIC encoding (never decodes the full bitmap)
   Scaling/              Ingredient scaling, unit recognition, quantity formatting
-  RecipeLibrary         Coordinates store + index (staleness check, rebuild)
+  RecipeLibrary         Coordinates store + index (incremental sync, rebuild)
   Debug/                Fake recipe generator (DEBUG only)
 cookerz/                iOS app (SwiftUI, @Observable, Liquid Glass): UI only
 ```
 
 ### On-disk layout
 
-Default location: `Application Support/Cookerz/`. The folder is injected, so it can move to an iCloud container later.
+The data lives in `Application Support/Cookerz/` until the user picks an iCloud Drive folder (Settings → Choose iCloud Folder…). That folder can be shared with other people from the Files app. The choice is per device and stored as a security-scoped bookmark.
 
 ```
-Recipes/<uuid>/recipe.json
-Recipes/<uuid>/thumb.heic
-Recipes/<uuid>/photo.heic
-Index/index.sqlite        # local only, never synced, safe to delete
-GroceryList.json          # the grocery list (one file, rewritten on each change)
+<data root>/Recipes/<uuid>/recipe.json, thumb.heic, photo.heic
+<data root>/Groceries/<uuid>.json      # one grocery line per file
+<data root>/Pantry/<uuid>.json         # one pantry product (with its packs) per file
+Application Support/Cookerz/Index/index.sqlite   # local only, never synced, safe to delete
 ```
 
-- Each recipe lives in its own folder, and no file is shared between recipes. This keeps future folder sync conflict-free.
-- `updatedAt` (whole seconds) allows last-writer-wins merging later.
-- On launch, the index is compared to the folders (recipe count + newest `recipe.json` modification date). It is rebuilt only when missing or stale.
+- No file is shared between items, so two devices editing different items never conflict. Editing the same item on two devices is last-writer-wins for that item only.
+- In iCloud, every read and write goes through `NSFileCoordinator`.
+- Each device keeps its own manifest (item id → file modification date), which is never synced. For recipes, the index stores it; for groceries and pantry, the stores keep it in memory. Pull-to-refresh, launch and returning to the foreground stat every file, then read only the files whose dates changed. Items iCloud hasn't downloaded yet are requested and picked up on a later refresh.
+- Picking a folder copies this device's data into it; going back to local copies the folder back. Either way, an item is copied only when it's missing or older at the destination, and nothing is deleted.
+- The old `GroceryList.json` and `Pantry.sqlite` are migrated once and kept as `*.migrated`.
 
 ## Requirements
 
@@ -87,13 +90,12 @@ swift test
 | Launch, index up to date | 63 ms | 344 ms |
 | Launch after deleting `Index/` | 0.26 s | 2.5 s |
 
-In Instruments, the app's signposts appear under the subsystem `alan.cookerz` ("Search", "Index check").
+In Instruments, the app's signposts appear under the subsystem `alan.cookerz` ("Search", "Index check", "Sync").
 
 ## Roadmap
 
 Not part of the POC, but the design leaves room for:
 
-- iCloud folder sync (no subscription)
 - Pantry with expiry dates and buy links
 - Meal calendar tied to the pantry and the grocery list (recipes sent to the list will first be checked against the pantry)
 - Share-sheet import using a language model, website parsing

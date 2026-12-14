@@ -1,13 +1,31 @@
 import Foundation
 
+/// Recipes that a refresh found added, changed or removed.
+public struct IndexSync: Sendable, Equatable {
+    /// Added or changed, now re-indexed.
+    public var changed: [UUID]
+    public var removed: [UUID]
+    /// Not downloaded from iCloud yet; picked up by a later refresh.
+    public var pending: Int
+
+    public init(changed: [UUID] = [], removed: [UUID] = [], pending: Int = 0) {
+        self.changed = changed
+        self.removed = removed
+        self.pending = pending
+    }
+
+    public var isEmpty: Bool { changed.isEmpty && removed.isEmpty }
+}
+
 /// Ties the folder store (source of truth) to the search index (rebuildable cache).
 ///
-/// Layout under `rootDirectory`:
+/// The data lives below a *data root*: either `localRoot` or a folder the user picked in
+/// iCloud Drive (possibly shared with other people). The index always stays on this device.
 /// ```
-/// Recipes/<uuid>/recipe.json, thumb.heic, photo.heic
-/// Index/index.sqlite        (local only, safe to delete)
-/// GroceryList.json          (see `GroceryStore`)
-/// Pantry.sqlite             (see `PantryStore`, source of truth: never deleted)
+/// <data root>/Recipes/<uuid>/recipe.json, thumb.heic, photo.heic
+/// <data root>/Groceries/<uuid>.json     (see `GroceryStore`)
+/// <data root>/Pantry/<uuid>.json        (see `PantryStore`)
+/// <local root>/Index/index.sqlite       (local only, safe to delete)
 /// ```
 /// Every write goes to the store first, then incrementally to the index.
 public struct RecipeLibrary: Sendable {
@@ -19,40 +37,58 @@ public struct RecipeLibrary: Sendable {
         self.index = index
     }
 
-    /// Opens the standard layout below `rootDirectory`.
-    public init(rootDirectory: URL) throws {
-        let store = try RecipeStore(directory: rootDirectory.appending(path: "Recipes", directoryHint: .isDirectory))
-        let index = try SearchIndex(fileURL: rootDirectory.appending(path: "Index/index.sqlite", directoryHint: .notDirectory))
+    /// Opens recipes below `dataRoot` and the index below `localRoot`.
+    public init(dataRoot: URL, localRoot: URL) throws {
+        let store = try RecipeStore(directory: dataRoot.appending(path: "Recipes", directoryHint: .isDirectory))
+        let index = try SearchIndex(fileURL: localRoot.appending(path: "Index/index.sqlite", directoryHint: .notDirectory))
         self.init(store: store, index: index)
     }
 
-    /// Default location: `Application Support/Cookerz/` (hidden from the user, backed up).
+    /// Opens the standard layout with everything below `rootDirectory`.
+    public init(rootDirectory: URL) throws {
+        try self.init(dataRoot: rootDirectory, localRoot: rootDirectory)
+    }
+
+    /// Default local location: `Application Support/Cookerz/` (hidden from the user, backed up).
     public static func defaultRootDirectory() throws -> URL {
         try FileManager.default
             .url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appending(path: "Cookerz", directoryHint: .isDirectory)
     }
 
-    /// Location of the grocery list below `rootDirectory`.
-    public static func groceryListURL(root rootDirectory: URL) -> URL {
-        rootDirectory.appending(path: "GroceryList.json", directoryHint: .notDirectory)
+    /// The grocery lines below a data root.
+    public static func groceriesDirectory(root: URL) -> URL {
+        root.appending(path: "Groceries", directoryHint: .isDirectory)
     }
 
-    /// Location of the pantry database below `rootDirectory`.
-    public static func pantryURL(root rootDirectory: URL) -> URL {
-        rootDirectory.appending(path: "Pantry.sqlite", directoryHint: .notDirectory)
+    /// The pantry products below a data root.
+    public static func pantryDirectory(root: URL) -> URL {
+        root.appending(path: "Pantry", directoryHint: .isDirectory)
     }
 
-    /// Rebuilds the index only when it disagrees with the store (missing, deleted, or
-    /// changed outside the app). Costs one directory listing plus one `stat` per recipe.
-    /// - Returns: `true` if a rebuild happened.
+    /// The former single-file grocery list, migrated to `Groceries/`.
+    public static func legacyGroceryListURL(root: URL) -> URL {
+        root.appending(path: "GroceryList.json", directoryHint: .notDirectory)
+    }
+
+    /// The former pantry database, migrated to `Pantry/`.
+    public static func legacyPantryURL(root: URL) -> URL {
+        root.appending(path: "Pantry.sqlite", directoryHint: .notDirectory)
+    }
+
+    /// Brings the index in line with the recipe folders, touching only what changed.
+    ///
+    /// The index stores each recipe's `recipe.json` modification date, so it doubles as this
+    /// device's manifest: one directory listing plus one `stat` per recipe finds the recipes
+    /// added, edited or deleted elsewhere (another device, iCloud), and only those are read.
     @discardableResult
-    public func rebuildIndexIfStale() async throws -> Bool {
-        let onDisk = await store.fingerprint()
-        let indexed = try await index.fingerprint()
-        guard onDisk != indexed else { return false }
-        try await rebuildIndex()
-        return true
+    public func syncIndex() async throws -> IndexSync {
+        let onDisk = await store.fileStates()
+        let indexed = try await index.modificationDates()
+        let diff = ManifestDiff.diff(current: onDisk, manifest: indexed)
+        let loaded = await store.loadStored(diff.changed)
+        try await index.update(upserting: loaded, removing: diff.removed)
+        return IndexSync(changed: loaded.map(\.recipe.id), removed: diff.removed, pending: diff.pending)
     }
 
     /// Reads every recipe and rebuilds the index from scratch.

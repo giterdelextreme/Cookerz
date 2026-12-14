@@ -9,6 +9,7 @@ struct GroceryListView: View {
     @FocusState private var isAddingItem: Bool
     @State private var isConfirmingClearAll = false
     @State private var isPuttingAway = false
+    @State private var isShowingSettings = false
 
     var body: some View {
         NavigationStack {
@@ -39,6 +40,7 @@ struct GroceryListView: View {
                 }
             }
             .navigationTitle("Groceries")
+            .refreshable { await model.syncFromDisk() }
             .scrollDismissesKeyboard(.immediately)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -67,10 +69,14 @@ struct GroceryListView: View {
                     }
                     .disabled(model.groceries.items.isEmpty)
                 }
+                SettingsToolbarItem(isPresented: $isShowingSettings)
                 ToolbarItem(placement: .keyboard) {
                     Button("Done") { isAddingItem = false }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
+            }
+            .sheet(isPresented: $isShowingSettings) {
+                SettingsView()
             }
             .sheet(isPresented: $isPuttingAway) {
                 PutAwaySheet(items: model.groceries.displayOrder.filter(\.isChecked), pantry: model.pantry)

@@ -7,6 +7,7 @@ struct RecipeListView: View {
     @State private var isCreating = false
     @State private var isFiltering = false
     @State private var isImporting = false
+    @State private var isShowingSettings = false
     /// Navigation path, so an imported recipe can be opened right away.
     @State private var path: [UUID] = []
 
@@ -38,6 +39,7 @@ struct RecipeListView: View {
                 }
             }
             .listStyle(.plain)
+            .refreshable { await model.syncFromDisk() }
             .overlay {
                 if model.hasStarted && model.rows.isEmpty {
                     emptyState
@@ -68,6 +70,10 @@ struct RecipeListView: View {
                     DebugMenu()
                 }
                 #endif
+                SettingsToolbarItem(isPresented: $isShowingSettings)
+            }
+            .sheet(isPresented: $isShowingSettings) {
+                SettingsView()
             }
             .sheet(isPresented: $isCreating) {
                 RecipeEditorView(original: nil)

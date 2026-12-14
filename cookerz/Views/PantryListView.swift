@@ -10,6 +10,7 @@ struct PantryListView: View {
     @State private var filter = PantryFilter.all
     @State private var sheet: PantrySheet?
     @State private var productToDelete: PantryProduct?
+    @State private var isShowingSettings = false
 
     var body: some View {
         NavigationStack {
@@ -55,6 +56,7 @@ struct PantryListView: View {
                 }
             }
             .navigationTitle("Pantry")
+            .refreshable { await model.syncFromDisk() }
             .searchable(text: $searchText, prompt: "Search Pantry")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -63,6 +65,10 @@ struct PantryListView: View {
                 ToolbarItem(placement: .secondaryAction) {
                     Button("Expiry Reminders", systemImage: "bell") { sheet = .reminders }
                 }
+                SettingsToolbarItem(isPresented: $isShowingSettings)
+            }
+            .sheet(isPresented: $isShowingSettings) {
+                SettingsView()
             }
             .sheet(item: $sheet) { sheet in
                 switch sheet {

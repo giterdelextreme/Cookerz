@@ -54,7 +54,7 @@ public enum RecipeStoreError: Error, Equatable {
 /// <directory>/<uuid>/thumb.heic
 /// <directory>/<uuid>/photo.heic
 /// ```
-/// The directory is injected so it can later point into the iCloud container.
+/// The directory is either local or a folder the user picked in iCloud Drive.
 /// No file is shared between recipes, which keeps sync conflict-free.
 public actor RecipeStore {
     public static let recipeFileName = "recipe.json"
@@ -63,10 +63,12 @@ public actor RecipeStore {
 
     public nonisolated let directory: URL
     private let fileManager = FileManager()
+    private let files: FileAccess
 
     public init(directory: URL) throws {
         self.directory = directory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        files = FileAccess(root: directory)
     }
 
     // MARK: Paths (nonisolated so the UI can load thumbnails without hopping onto the actor)
@@ -93,34 +95,33 @@ public actor RecipeStore {
     /// Images are written before the JSON so a recipe never appears without its images.
     @discardableResult
     public func save(_ recipe: Recipe, photo: PhotoChange = .keep) throws -> Date {
-        let folder = folderURL(for: recipe.id)
-        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        try files.createDirectory(folderURL(for: recipe.id))
 
         switch photo {
         case .keep:
             break
         case .replace(let images):
-            try images.thumbnail.write(to: thumbnailURL(for: recipe.id), options: .atomic)
-            try images.photo.write(to: photoURL(for: recipe.id), options: .atomic)
+            try files.write(images.thumbnail, to: thumbnailURL(for: recipe.id))
+            try files.write(images.photo, to: photoURL(for: recipe.id))
         case .remove:
-            try removeIfPresent(thumbnailURL(for: recipe.id))
-            try removeIfPresent(photoURL(for: recipe.id))
+            try files.remove(thumbnailURL(for: recipe.id))
+            try files.remove(photoURL(for: recipe.id))
         }
 
         let data = try Recipe.makeEncoder().encode(recipe)
         let url = recipeURL(for: recipe.id)
-        try data.write(to: url, options: .atomic)
-        return try modificationDate(of: url)
+        try files.write(data, to: url)
+        return try files.modificationDate(of: url)
     }
 
     public func delete(_ id: UUID) throws {
-        try removeIfPresent(folderURL(for: id))
+        try files.remove(folderURL(for: id))
     }
 
     /// Removes every recipe folder (used by the debug seed tools).
     public func deleteAll() throws {
         for folder in recipeFolders() {
-            try fileManager.removeItem(at: folder.url)
+            try files.remove(folder.url)
         }
     }
 
@@ -128,10 +129,27 @@ public actor RecipeStore {
 
     public func load(_ id: UUID) throws -> Recipe {
         let url = recipeURL(for: id)
-        guard fileManager.fileExists(atPath: url.path(percentEncoded: false)) else {
+        guard files.state(of: url) != .missing else {
             throw RecipeStoreError.notFound(id)
         }
         return try decode(url, folderID: id)
+    }
+
+    /// Reads the given recipes with their modification dates, skipping unreadable ones
+    /// (they're retried on the next refresh).
+    func loadStored(_ ids: [UUID]) -> [StoredRecipe] {
+        ids.compactMap { try? loadStored($0) }
+    }
+
+    /// Reads one recipe with its `recipe.json` modification date (used by refreshes).
+    func loadStored(_ id: UUID) throws -> StoredRecipe {
+        let url = recipeURL(for: id)
+        files.resolveConflicts(at: url)
+        let recipe = try decode(url, folderID: id)
+        // Ask iCloud for the images too, so the list doesn't wait on them later.
+        _ = files.state(of: thumbnailURL(for: id))
+        _ = files.state(of: photoURL(for: id))
+        return StoredRecipe(recipe: recipe, modificationDate: try files.modificationDate(of: url))
     }
 
     /// Reads every recipe. Unreadable files are skipped (and reported) rather than failing the whole load.
@@ -141,7 +159,7 @@ public actor RecipeStore {
         for folder in recipeFolders() {
             let url = folder.url.appending(path: Self.recipeFileName, directoryHint: .notDirectory)
             do {
-                let date = try modificationDate(of: url)
+                let date = try files.modificationDate(of: url)
                 recipes.append(StoredRecipe(recipe: try decode(url, folderID: folder.id), modificationDate: date))
             } catch {
                 failures.append(url)
@@ -156,11 +174,22 @@ public actor RecipeStore {
         var latest: Date?
         for folder in recipeFolders() {
             let url = folder.url.appending(path: Self.recipeFileName, directoryHint: .notDirectory)
-            guard let date = try? modificationDate(of: url) else { continue }
+            guard let date = try? files.modificationDate(of: url) else { continue }
             count += 1
             latest = max(latest ?? date, date)
         }
         return StoreFingerprint(count: count, latestModification: latest)
+    }
+
+    /// The state of every recipe's `recipe.json`, from one directory listing and one `stat` per
+    /// recipe (never reads contents). Folders without a `recipe.json` are left out.
+    func fileStates() -> [UUID: FileState] {
+        var states: [UUID: FileState] = [:]
+        for folder in recipeFolders() {
+            let state = files.state(of: folder.url.appending(path: Self.recipeFileName, directoryHint: .notDirectory))
+            if state != .missing { states[folder.id] = state }
+        }
+        return states
     }
 
     // MARK: Helpers
@@ -180,24 +209,8 @@ public actor RecipeStore {
     /// The folder name wins over the `id` inside the JSON, so a copied folder can't
     /// shadow another recipe.
     private func decode(_ url: URL, folderID: UUID) throws -> Recipe {
-        var recipe = try Recipe.makeDecoder().decode(Recipe.self, from: Data(contentsOf: url))
+        var recipe = try Recipe.makeDecoder().decode(Recipe.self, from: files.read(url))
         recipe.id = folderID
         return recipe
-    }
-
-    private func modificationDate(of url: URL) throws -> Date {
-        let attributes = try fileManager.attributesOfItem(atPath: url.path(percentEncoded: false))
-        guard let date = attributes[.modificationDate] as? Date else {
-            throw CocoaError(.fileReadUnknown)
-        }
-        return date
-    }
-
-    private func removeIfPresent(_ url: URL) throws {
-        do {
-            try fileManager.removeItem(at: url)
-        } catch CocoaError.fileNoSuchFile {
-            // Already gone.
-        }
     }
 }

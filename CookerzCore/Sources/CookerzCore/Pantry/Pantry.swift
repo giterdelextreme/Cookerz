@@ -1,7 +1,7 @@
 import Foundation
 
 /// Everything at home: products, each made of one or more batches (packs) with their own
-/// amount and expiration date. Stored in `Pantry.sqlite` (see `PantryStore`).
+/// amount and expiration date. Stored one product per file in `Pantry/` (see `PantryStore`).
 ///
 /// Pure value type: the app keeps the whole pantry in memory and saves only changed products.
 public struct Pantry: Sendable, Hashable {
@@ -114,6 +114,26 @@ public struct Pantry: Sendable, Hashable {
     public mutating func remove(_ id: PantryProduct.ID) {
         products.removeAll { $0.id == id }
     }
+
+    // MARK: Syncing
+
+    /// Applies products added, changed or removed on another device.
+    public mutating func apply(_ changes: FolderChanges<PantryProduct>) {
+        let removed = Set(changes.removed)
+        products.removeAll { removed.contains($0.id) }
+        for product in changes.upserted {
+            upsert(product)
+        }
+    }
+
+    /// Storage order: by name, then oldest first.
+    static func storedOrder(_ a: PantryProduct, _ b: PantryProduct) -> Bool {
+        switch a.name.compare(b.name, options: .caseInsensitive) {
+        case .orderedAscending: true
+        case .orderedDescending: false
+        case .orderedSame: (a.createdAt, a.id.uuidString) < (b.createdAt, b.id.uuidString)
+        }
+    }
 }
 
 /// Whether the pantry covers an ingredient's amount.
@@ -125,7 +145,7 @@ public enum PantryStock: Sendable, Hashable {
 }
 
 /// One thing at home ("Flour"), made of batches.
-public struct PantryProduct: Sendable, Hashable, Identifiable {
+public struct PantryProduct: Codable, Sendable, Hashable, Identifiable {
     public var id: UUID
     public var name: String
     /// Where to buy it again (e.g. an Amazon page).
@@ -250,7 +270,7 @@ public struct PantryProduct: Sendable, Hashable, Identifiable {
 }
 
 /// One pack of a product.
-public struct PantryBatch: Sendable, Hashable, Identifiable {
+public struct PantryBatch: Codable, Sendable, Hashable, Identifiable {
     public var id: UUID
     /// Amount left; `nil` when not tracked ("some salt").
     public var quantity: Double?
@@ -300,7 +320,7 @@ public enum PantryExpiryStatus: Sendable, Hashable, Comparable {
 
 /// A calendar day without time or time zone (expiration dates are printed as days).
 /// Stored as `"yyyy-MM-dd"`, which sorts chronologically.
-public struct PantryDay: Sendable, Hashable, Comparable, CustomStringConvertible {
+public struct PantryDay: Codable, Sendable, Hashable, Comparable, CustomStringConvertible {
     public var year: Int
     public var month: Int
     public var day: Int
@@ -333,6 +353,20 @@ public struct PantryDay: Sendable, Hashable, Comparable, CustomStringConvertible
     }
 
     public var description: String { string }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let text = try container.decode(String.self)
+        guard let day = PantryDay(string: text) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Expected yyyy-MM-dd, got \(text)")
+        }
+        self = day
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(string)
+    }
 
     /// The given time on this day in `calendar`'s time zone.
     public func date(hour: Int = 0, calendar: Calendar = .current) -> Date? {

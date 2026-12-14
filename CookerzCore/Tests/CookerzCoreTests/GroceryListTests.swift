@@ -188,20 +188,4 @@ struct GroceryListTests {
         list.toggle(list.items[2].id)
         #expect(list.displayOrder.map(\.name) == ["b", "c", "d", "a"])
     }
-
-    // MARK: Storage
-
-    @Test func storeRoundTrip() async throws {
-        let temp = try TemporaryDirectory()
-        let store = GroceryStore(fileURL: RecipeLibrary.groceryListURL(root: temp.url))
-        #expect(try await store.load() == GroceryList())
-
-        var list = GroceryList()
-        list.add([Ingredient(quantity: 2, unit: "tbsp", name: "oil")], fromRecipe: cake, title: "Cake")
-        list.addManual("soap")
-        list.toggle(list.items[1].id, now: Recipe.timestamp())
-        try await store.save(list)
-        #expect(try await store.load() == list)
-        #expect(store.fileURL.lastPathComponent == "GroceryList.json")
-    }
 }

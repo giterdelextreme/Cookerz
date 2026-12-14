@@ -218,12 +218,12 @@ struct RecipeLibraryTests {
         try await library.save(SearchIndexTests.pasta)
         #expect(try await library.search("tomato").map(\.id) == [SearchIndexTests.pasta.id])
         #expect(try await library.load(SearchIndexTests.pasta.id) == SearchIndexTests.pasta)
-        // Index is in sync, so nothing to rebuild.
-        #expect(try await library.rebuildIndexIfStale() == false)
+        // The index already matches the folders: nothing to re-index.
+        #expect(try await library.syncIndex().isEmpty)
 
         try await library.delete(SearchIndexTests.pasta.id)
         #expect(try await library.search("").isEmpty)
-        #expect(try await library.rebuildIndexIfStale() == false)
+        #expect(try await library.syncIndex().isEmpty)
     }
 
     @Test func deletedIndexIsRebuiltFromFolders() async throws {
@@ -234,16 +234,17 @@ struct RecipeLibraryTests {
         try FileManager.default.removeItem(at: temp.appending("Index"))
         let reopened = try RecipeLibrary(rootDirectory: temp.url)
         #expect(try await reopened.search("").isEmpty)
-        #expect(try await reopened.rebuildIndexIfStale() == true)
+        #expect(try await reopened.syncIndex().changed.count == 2)
         #expect(try await reopened.search("").count == 2)
-        #expect(try await reopened.rebuildIndexIfStale() == false)
+        #expect(try await reopened.syncIndex().isEmpty)
     }
 
-    @Test func externalChangesMakeIndexStale() async throws {
+    @Test func syncPicksUpOnlyExternalChanges() async throws {
         try await library.save(SearchIndexTests.pasta)
+        try await library.save(SearchIndexTests.soup)
         // A recipe written directly to the store (e.g. arriving by sync) bypasses the index.
         try await library.store.save(SearchIndexTests.steak)
-        #expect(try await library.rebuildIndexIfStale() == true)
+        #expect(try await library.syncIndex() == IndexSync(changed: [SearchIndexTests.steak.id]))
         #expect(try await library.search("steak").count == 1)
 
         // External edit to an existing recipe.
@@ -251,12 +252,32 @@ struct RecipeLibraryTests {
         var edited = SearchIndexTests.steak
         edited.title = "Steak au poivre"
         try await library.store.save(edited)
-        #expect(try await library.rebuildIndexIfStale() == true)
+        #expect(try await library.syncIndex() == IndexSync(changed: [edited.id]))
         #expect(try await library.search("poivre").count == 1)
 
         // External delete.
         try await library.store.delete(SearchIndexTests.pasta.id)
-        #expect(try await library.rebuildIndexIfStale() == true)
-        #expect(try await library.search("").count == 1)
+        #expect(try await library.syncIndex() == IndexSync(removed: [SearchIndexTests.pasta.id]))
+        #expect(try await library.search("").count == 2)
+    }
+
+    @Test func unreadableRecipeIsRetriedLater() async throws {
+        let id = UUID()
+        let folder = library.store.folderURL(for: id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("{half written".utf8).write(to: library.store.recipeURL(for: id))
+        #expect(try await library.syncIndex().isEmpty)
+
+        var recipe = SearchIndexTests.pasta
+        recipe.id = id
+        try await library.store.save(recipe)
+        #expect(try await library.syncIndex().changed == [id])
+    }
+
+    @Test func dataAndIndexCanLiveInDifferentRoots() throws {
+        let data = try TemporaryDirectory()
+        let split = try RecipeLibrary(dataRoot: data.url, localRoot: temp.url)
+        #expect(split.store.directory.deletingLastPathComponent().lastPathComponent == data.url.lastPathComponent)
+        #expect(split.index.fileURL.path().hasPrefix(temp.url.path()))
     }
 }

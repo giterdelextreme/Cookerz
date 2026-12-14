@@ -18,24 +18,42 @@ final class AppModel {
     /// User-facing error, shown as an alert.
     var errorMessage: String?
 
-    @ObservationIgnored let library: RecipeLibrary?
+    @ObservationIgnored private(set) var library: RecipeLibrary?
     @ObservationIgnored let thumbnails = ThumbnailCache()
     /// Cooking timers started from recipe steps, shown app-wide in the timer tray.
     let timers: CookingTimers
     /// Checked-off steps and ingredients per recipe. In memory only: cleared on relaunch.
     private(set) var progress: [UUID: CookingProgress] = [:]
-    /// The shopping list, saved to `GroceryList.json` after every change.
+    /// The shopping list, saved to `Groceries/` after every change (changed lines only).
     private(set) var groceries = GroceryList()
-    @ObservationIgnored let groceryStore: GroceryStore?
+    @ObservationIgnored private(set) var groceryStore: GroceryStore?
     /// Last pending grocery save; each save waits for the previous one so the newest list wins.
     @ObservationIgnored private var grocerySave: Task<Void, Never>?
-    /// Everything at home, saved to `Pantry.sqlite` (only changed products are written).
+    /// Everything at home, saved to `Pantry/` (only changed products are written).
     private(set) var pantry = Pantry()
-    @ObservationIgnored let pantryStore: PantryStore?
+    @ObservationIgnored private(set) var pantryStore: PantryStore?
     /// Last pending pantry write; each waits for the previous one so writes land in order.
     @ObservationIgnored private var pantrySave: Task<Void, Never>?
     /// Expiry notifications and their settings.
     let pantryReminders: PantryReminders
+
+    // MARK: Storage state
+
+    /// `Application Support/Cookerz`: the index, and the data when no folder is picked.
+    @ObservationIgnored private var localRoot: URL?
+    /// The iCloud folder in use, or `nil` when the data is on this device only.
+    private(set) var folderURL: URL?
+    /// Set when a folder was picked but couldn't be opened (local data is shown instead).
+    private(set) var folderProblem: String?
+    /// A refresh from disk is running.
+    private(set) var isSyncing = false
+    /// Copying data while switching between local storage and an iCloud folder.
+    private(set) var isSwitchingStorage = false
+    private(set) var lastSynced: Date?
+    /// Items iCloud is still downloading; they appear on a later refresh.
+    private(set) var pendingDownloads = 0
+    /// Bumped when a recipe changes on disk (another device), so an open detail view reloads.
+    private(set) var recipeRevisions: [UUID: Int] = [:]
 
     @ObservationIgnored private let signposter = OSSignposter(subsystem: "alan.cookerz", category: "Performance")
 
@@ -52,30 +70,54 @@ final class AppModel {
         pantryReminders.reportError = { [weak self] message in self?.errorMessage = message }
     }
 
-    /// Opens the library at the default location (`Application Support/Cookerz/`).
+    /// Opens the picked iCloud folder, or the local library (`Application Support/Cookerz/`).
     static func makeDefault() -> AppModel {
+        let model = AppModel(library: nil)
         do {
-            let root = try RecipeLibrary.defaultRootDirectory()
-            // The pantry failing to open must not take the recipes down with it.
-            let pantryStore: PantryStore?
-            var pantryError: String?
+            let localRoot = try RecipeLibrary.defaultRootDirectory()
+            model.localRoot = localRoot
+            var dataRoot = localRoot
             do {
-                pantryStore = try PantryStore(fileURL: RecipeLibrary.pantryURL(root: root))
+                if let folder = try StorageLocation.resolveFolder() {
+                    dataRoot = folder
+                    model.folderURL = folder
+                }
             } catch {
-                pantryStore = nil
-                pantryError = "Could not open the pantry: \(error.localizedDescription)"
+                // Keep the bookmark: the folder may come back (iCloud signed in again).
+                model.folderProblem = "Couldn't open the iCloud folder (\(error.localizedDescription)). Showing the data saved on this device."
+                model.errorMessage = model.folderProblem
             }
-            let model = AppModel(
-                library: try RecipeLibrary(rootDirectory: root),
-                groceryStore: GroceryStore(fileURL: RecipeLibrary.groceryListURL(root: root)),
-                pantryStore: pantryStore
-            )
-            model.errorMessage = pantryError
-            return model
+            try model.openStores(dataRoot: dataRoot)
         } catch {
-            let model = AppModel(library: nil)
             model.errorMessage = "Could not open the recipe library: \(error.localizedDescription)"
-            return model
+        }
+        return model
+    }
+
+    /// Opens the recipe library, grocery list and pantry below `dataRoot`.
+    /// The grocery list or pantry failing to open must not take the recipes down with them.
+    private func openStores(dataRoot: URL) throws {
+        guard let localRoot else { throw CocoaError(.fileNoSuchFile) }
+        // The old single-file formats only ever existed locally.
+        let isLocal = dataRoot == localRoot
+        library = try RecipeLibrary(dataRoot: dataRoot, localRoot: localRoot)
+        do {
+            groceryStore = try GroceryStore(
+                directory: RecipeLibrary.groceriesDirectory(root: dataRoot),
+                legacyFileURL: isLocal ? RecipeLibrary.legacyGroceryListURL(root: localRoot) : nil
+            )
+        } catch {
+            groceryStore = nil
+            errorMessage = "Could not open the grocery list: \(error.localizedDescription)"
+        }
+        do {
+            pantryStore = try PantryStore(
+                directory: RecipeLibrary.pantryDirectory(root: dataRoot),
+                legacyDatabaseURL: isLocal ? RecipeLibrary.legacyPantryURL(root: localRoot) : nil
+            )
+        } catch {
+            pantryStore = nil
+            errorMessage = "Could not open the pantry: \(error.localizedDescription)"
         }
     }
 
@@ -83,7 +125,7 @@ final class AppModel {
 
     // MARK: Lifecycle
 
-    /// Rebuilds the index only if it's missing or stale, then runs the first search.
+    /// Loads groceries and pantry, brings the index up to date, then runs the first search.
     func start() async {
         guard !hasStarted, let library else { return }
         hasStarted = true
@@ -91,12 +133,56 @@ final class AppModel {
         await loadPantry()
         let state = signposter.beginInterval("Index check")
         do {
-            try await library.rebuildIndexIfStale()
+            pendingDownloads = try await library.syncIndex().pending
+            lastSynced = .now
         } catch {
             errorMessage = "Could not build the search index: \(error.localizedDescription)"
         }
         signposter.endInterval("Index check", state)
         await refresh()
+    }
+
+    /// Picks up what other devices changed: stats every file, then reads only the recipes,
+    /// grocery lines and pantry products whose files changed since this device last saw them.
+    /// Runs on pull-to-refresh and whenever the app comes back to the foreground.
+    func syncFromDisk() async {
+        guard hasStarted, !isSyncing, !isSwitchingStorage, let library else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        // Let this device's own pending writes land first.
+        await grocerySave?.value
+        await pantrySave?.value
+        let state = signposter.beginInterval("Sync")
+        var pending = 0
+        do {
+            let recipes = try await library.syncIndex()
+            pending += recipes.pending
+            if !recipes.isEmpty {
+                for id in recipes.changed + recipes.removed {
+                    thumbnails.remove(id)
+                    recipeRevisions[id, default: 0] += 1
+                }
+                await refresh()
+            }
+        } catch {
+            errorMessage = "Could not update the recipes: \(error.localizedDescription)"
+        }
+        if let groceryStore {
+            let changes = await groceryStore.changes()
+            pending += changes.pending
+            if !changes.isEmpty { groceries.apply(changes) }
+        }
+        if let pantryStore {
+            let changes = await pantryStore.changes()
+            pending += changes.pending
+            if !changes.isEmpty {
+                pantry.apply(changes)
+                pantryReminders.reschedule(for: pantry)
+            }
+        }
+        signposter.endInterval("Sync", state)
+        pendingDownloads = pending
+        lastSynced = .now
     }
 
     /// Re-runs the current search. Results from a cancelled (superseded) search are dropped.
@@ -117,6 +203,76 @@ final class AppModel {
             signposter.endInterval("Search", state)
             errorMessage = "Search failed: \(error.localizedDescription)"
         }
+    }
+
+    // MARK: Switching storage
+
+    /// Starts using `picked` (from the folder picker): copies the current data into it
+    /// (missing or older items only; the current copy stays as a backup), then reopens everything there.
+    func useFolder(_ picked: URL) async {
+        guard let localRoot, !isSwitchingStorage else { return }
+        guard picked.startAccessingSecurityScopedResource() else {
+            errorMessage = "Cookerz isn't allowed to open that folder."
+            return
+        }
+        isSwitchingStorage = true
+        defer { isSwitchingStorage = false }
+        await grocerySave?.value
+        await pantrySave?.value
+        let source = folderURL ?? localRoot
+        do {
+            if source != picked {
+                _ = try await Task.detached { try LibraryMerge.merge(from: source, into: picked) }.value
+            }
+            try StorageLocation.remember(picked)
+        } catch {
+            picked.stopAccessingSecurityScopedResource()
+            errorMessage = "Could not use that folder: \(error.localizedDescription)"
+            return
+        }
+        folderURL?.stopAccessingSecurityScopedResource()
+        folderURL = picked
+        folderProblem = nil
+        await reopen(dataRoot: picked)
+    }
+
+    /// Stops using the iCloud folder: copies its data back to this device (missing or older
+    /// items only), then reopens the local library. The folder itself is left untouched.
+    func useLocal() async {
+        guard let localRoot, !isSwitchingStorage else { return }
+        isSwitchingStorage = true
+        defer { isSwitchingStorage = false }
+        await grocerySave?.value
+        await pantrySave?.value
+        if let folder = folderURL {
+            do {
+                _ = try await Task.detached { try LibraryMerge.merge(from: folder, into: localRoot) }.value
+            } catch {
+                errorMessage = "Could not copy the iCloud folder to this device: \(error.localizedDescription)"
+                return
+            }
+        }
+        StorageLocation.forget(folderURL)
+        folderURL = nil
+        folderProblem = nil
+        await reopen(dataRoot: localRoot)
+    }
+
+    /// Swaps the stores and reloads everything from `dataRoot`.
+    private func reopen(dataRoot: URL) async {
+        do {
+            try openStores(dataRoot: dataRoot)
+        } catch {
+            library = nil
+            errorMessage = "Could not open the recipe library: \(error.localizedDescription)"
+        }
+        groceries = GroceryList()
+        pantry = Pantry()
+        rows = []
+        thumbnails.removeAll()
+        recipeRevisions = [:]
+        hasStarted = false
+        await start()
     }
 
     // MARK: Recipes

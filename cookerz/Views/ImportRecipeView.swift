@@ -105,12 +105,7 @@ struct ImportRecipeView: View {
     }
 
     private func copyPrompt() {
-        #if canImport(UIKit)
-        UIPasteboard.general.string = RecipeImport.aiPrompt
-        #elseif canImport(AppKit)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(RecipeImport.aiPrompt, forType: .string)
-        #endif
+        copyToPasteboard(RecipeImport.aiPrompt)
         didCopyPrompt = true
     }
 
@@ -189,7 +184,7 @@ private struct JSONEditorPage: View {
     }
 }
 
-private struct ImportErrorLabel: View {
+struct ImportErrorLabel: View {
     let error: any Error
 
     var body: some View {
@@ -199,7 +194,7 @@ private struct ImportErrorLabel: View {
 }
 
 /// Summary of what will be imported: title, sub-recipes, counts.
-private struct RecipeImportPreview: View {
+struct RecipeImportPreview: View {
     let recipe: Recipe
 
     var body: some View {
@@ -220,4 +215,14 @@ private struct RecipeImportPreview: View {
         .font(.subheadline.platformScaled)
         .foregroundStyle(.secondary)
     }
+}
+
+/// Puts `string` on the system pasteboard (iOS and Mac).
+func copyToPasteboard(_ string: String) {
+    #if canImport(UIKit)
+    UIPasteboard.general.string = string
+    #elseif canImport(AppKit)
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(string, forType: .string)
+    #endif
 }

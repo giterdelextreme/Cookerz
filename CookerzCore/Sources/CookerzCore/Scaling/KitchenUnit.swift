@@ -50,9 +50,9 @@ public enum KitchenUnit: String, Sendable, CaseIterable {
     private static let aliases: [String: KitchenUnit] = {
         let table: [KitchenUnit: [String]] = [
             .tsp: ["tsp", "tsps", "teaspoon", "teaspoons",
-                   "cac", "cuillereacafe", "cuilleresacafe"],
+                   "cac", "cacafe", "cuillereacafe", "cuilleresacafe"],
             .tbsp: ["tbsp", "tbsps", "tbs", "tablespoon", "tablespoons",
-                    "cas", "cuillereasoupe", "cuilleresasoupe"],
+                    "cas", "casoupe", "cuillereasoupe", "cuilleresasoupe"],
             .ml: ["ml", "milliliter", "milliliters", "millilitre", "millilitres"],
             .cl: ["cl", "centiliter", "centiliters", "centilitre", "centilitres"],
             .dl: ["dl", "deciliter", "deciliters", "decilitre", "decilitres"],

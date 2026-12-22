@@ -7,6 +7,7 @@ struct RecipeListView: View {
     @State private var isCreating = false
     @State private var isFiltering = false
     @State private var isImporting = false
+    @State private var isImportingLink = false
     @State private var isShowingSettings = false
     /// Navigation path, so an imported recipe can be opened right away.
     @State private var path: [UUID] = []
@@ -194,6 +195,9 @@ struct RecipeListView: View {
                     Button("New Recipe", systemImage: "plus") { isCreating = true }
                 }
                 ToolbarItem(placement: .secondaryAction) {
+                    Button("Import from Link", systemImage: "link") { isImportingLink = true }
+                }
+                ToolbarItem(placement: .secondaryAction) {
                     Button("Paste Recipe JSON", systemImage: "doc.on.clipboard") { isImporting = true }
                 }
                 ToolbarItem(placement: .secondaryAction) {
@@ -220,6 +224,9 @@ struct RecipeListView: View {
             }
             .sheet(isPresented: $isImporting) {
                 ImportRecipeView { id in open(id) }
+            }
+            .sheet(isPresented: $isImportingLink) {
+                ImportFromLinkView { id in open(id) }
             }
             .sheet(isPresented: $isFiltering) {
                 TagFilterSheet()

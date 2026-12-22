@@ -58,6 +58,10 @@ public enum RecipeStoreError: Error, Equatable {
 /// ```
 /// The directory is either local or a folder the user picked in iCloud Drive.
 /// No file is shared between recipes, which keeps sync conflict-free.
+///
+/// Reads are `nonisolated` and run on the concurrent pool: opening a recipe must never wait
+/// behind a refresh that's stat-ing or reading many (iCloud-coordinated) files on the actor.
+/// Only writes and the empty-listing counter are isolated.
 public actor RecipeStore {
     public static let recipeFileName = "recipe.json"
     public static let thumbnailFileName = "thumb.heic"
@@ -130,7 +134,8 @@ public actor RecipeStore {
 
     // MARK: Reading
 
-    public func load(_ id: UUID) throws -> Recipe {
+    @concurrent
+    public nonisolated func load(_ id: UUID) async throws -> Recipe {
         let url = recipeURL(for: id)
         guard files.state(of: url) != .missing else {
             throw RecipeStoreError.notFound(id)
@@ -140,12 +145,13 @@ public actor RecipeStore {
 
     /// Reads the given recipes with their modification dates, skipping unreadable ones
     /// (they're retried on the next refresh).
-    func loadStored(_ ids: [UUID]) -> [StoredRecipe] {
+    @concurrent
+    nonisolated func loadStored(_ ids: [UUID]) async -> [StoredRecipe] {
         ids.compactMap { try? loadStored($0) }
     }
 
     /// Reads one recipe with its `recipe.json` modification date (used by refreshes).
-    func loadStored(_ id: UUID) throws -> StoredRecipe {
+    private nonisolated func loadStored(_ id: UUID) throws -> StoredRecipe {
         let url = recipeURL(for: id)
         files.resolveConflicts(at: url)
         let recipe = try decode(url, folderID: id)
@@ -241,7 +247,7 @@ public actor RecipeStore {
 
     /// The folder name wins over the `id` inside the JSON, so a copied folder can't
     /// shadow another recipe.
-    private func decode(_ url: URL, folderID: UUID) throws -> Recipe {
+    private nonisolated func decode(_ url: URL, folderID: UUID) throws -> Recipe {
         var recipe = try Recipe.makeDecoder().decode(Recipe.self, from: files.read(url))
         recipe.id = folderID
         return recipe

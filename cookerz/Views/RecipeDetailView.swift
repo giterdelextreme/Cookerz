@@ -34,7 +34,13 @@ struct RecipeDetailView: View {
     /// Ingredients a tapped step mention can mean (same name in several groups); drives the picker popover.
     @State private var mentionChoice: MentionChoice?
     /// Where the last tap in a step landed (step-text coordinates), to anchor the picker at the word.
-    @State private var lastStepTap: (step: Int, location: CGPoint)?
+    /// A plain reference, not observed: recording a tap must not re-render the whole recipe.
+    @State private var lastStepTap = StepTapLocation()
+    /// Scaling, mention links and durations, worked out once per recipe/servings change
+    /// instead of on every tap.
+    @State private var derived: DerivedContent?
+    /// Pantry coverage per ingredient, worked out once per pantry or recipe change.
+    @State private var stocks: [IngredientRef: PantryStock] = [:]
     /// Ingredient row whose "which step?" popover is open (ingredient used in several steps).
     @State private var stepChoice: IngredientRef?
     /// Bumped whenever the recipe is added to or removed from the grocery list (drives the haptic).
@@ -43,8 +49,10 @@ struct RecipeDetailView: View {
 
     var body: some View {
         Group {
-            if let recipe {
-                content(for: recipe)
+            // The derived content is built off the main thread; until the first one is ready the
+            // spinner stays (a servings change keeps showing the previous one for a moment).
+            if let recipe, let derived, derived.source.id == recipe.id {
+                content(for: recipe, derived: derived)
             } else if let loadError {
                 ContentUnavailableView("Recipe Unavailable", systemImage: "exclamationmark.triangle",
                                        description: Text(loadError))
@@ -114,22 +122,57 @@ struct RecipeDetailView: View {
             }
         }
         .sensoryFeedback(.success, trigger: groceryChangeCount)
+        .task(id: DerivedKey(recipe: recipe, servings: targetServings)) {
+            guard let recipe else { return }
+            // Already built by the load below (first open) or for these servings.
+            if let derived, derived.source == recipe, derived.servings == targetServings { return }
+            let built = await DerivedContent.build(recipe: recipe, servings: targetServings)
+            guard !Task.isCancelled else { return }
+            derived = built
+            updateStocks()
+        }
+        .onChange(of: model.pantry) { updateStocks() }
         // Also reloads when another device changes this recipe (picked up by a refresh).
         .task(id: LoadKey(id: id, revision: model.recipeRevisions[id] ?? 0)) {
+            let start = ContinuousClock.now
+            // The photo decodes alongside; until it's ready the list thumbnail stands in.
+            async let loadedPhoto = model.photo(for: id)
             do {
-                recipe = try await model.load(id)
-                photo = await model.photo(for: id)
+                let loaded = try await model.load(id)
+                // Built here too, so the recipe and its content appear together in one update.
+                let built = await DerivedContent.build(recipe: loaded, servings: targetServings)
+                guard !Task.isCancelled else { return }
+                recipe = loaded
+                derived = built
+                updateStocks()
+                model.logTiming("Open recipe", since: start)
             } catch {
                 loadError = error.localizedDescription
             }
+            photo = await loadedPhoto
         }
     }
 
-    private func content(for recipe: Recipe) -> some View {
-        let servings = targetServings ?? recipe.servings
-        let shown = displayed(recipe)
+    private func updateStocks() {
+        guard let shown = derived?.shown else {
+            stocks = [:]
+            return
+        }
+        var result: [IngredientRef: PantryStock] = [:]
+        for (groupIndex, group) in shown.ingredientGroups.enumerated() {
+            for (index, ingredient) in group.ingredients.enumerated() {
+                if let stock = model.pantry.stock(for: ingredient) {
+                    result[IngredientRef(group: groupIndex, index: index)] = stock
+                }
+            }
+        }
+        stocks = result
+    }
 
-        let usages = IngredientMentions.usages(in: shown)
+    private func content(for recipe: Recipe, derived: DerivedContent) -> some View {
+        let servings = targetServings ?? recipe.servings
+        let shown = derived.shown
+        let usages = derived.usages
         let progress = model.progress(for: recipe.id)
 
         return ScrollViewReader { proxy in
@@ -286,7 +329,7 @@ struct RecipeDetailView: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             CheckButton(isOn: done) { model.toggleIngredient(ref, recipeID: recipe.id) }
             ingredientLink(ingredient, ref: ref, usedIn: steps, in: recipe, done: done, proxy: proxy)
-            if !done, let stock = model.pantry.stock(for: ingredient) {
+            if !done, let stock = stocks[ref] {
                 PantryMarker(stock: stock)
             }
         }
@@ -357,13 +400,14 @@ struct RecipeDetailView: View {
 
     /// A step's text with blue mention links. Taps are also tracked so that, when a mention is
     /// ambiguous, the "Which butter?" popover points at the tapped word.
-    private func stepText(_ step: String, index: Int, in recipe: Recipe, done: Bool, proxy: ScrollViewProxy) -> some View {
-        let tapPoint = lastStepTap?.step == index ? lastStepTap?.location ?? .zero : .zero
-        return Text(Self.stepText(step, step: index, groups: recipe.ingredientGroups, done: done))
+    private func stepText(_ step: DerivedContent.Step, index: Int, in recipe: Recipe, done: Bool, proxy: ScrollViewProxy) -> some View {
+        let tapPoint = lastStepTap.step == index ? lastStepTap.location : .zero
+        return Text(done ? step.doneText : step.text)
             .foregroundStyle(done ? .secondary : .primary)
             .tint(done ? .secondary : .blue)
             .simultaneousGesture(SpatialTapGesture().onEnded { value in
-                lastStepTap = (index, value.location)
+                lastStepTap.step = index
+                lastStepTap.location = value.location
             })
             .popover(
                 isPresented: Binding(
@@ -439,7 +483,7 @@ struct RecipeDetailView: View {
 
     /// Step text with mentions turned into blue links and durations into orange ones (markup removed).
     /// When `done`, it's plain struck-through text: no links, no colours.
-    private static func stepText(_ step: String, step index: Int, groups: [IngredientGroup], done: Bool) -> AttributedString {
+    fileprivate nonisolated static func stepText(_ step: String, step index: Int, groups: [IngredientGroup], done: Bool) -> AttributedString {
         var result = AttributedString()
         var timerSlot = 0
         for segment in IngredientMentions.segments(in: step, groups: groups) {
@@ -479,6 +523,56 @@ struct RecipeDetailView: View {
             } catch {
                 model.errorMessage = "Could not save: \(error.localizedDescription)"
             }
+        }
+    }
+}
+
+/// Last tap position in a step's text. A class so writing it doesn't invalidate the view.
+private final class StepTapLocation {
+    var step: Int?
+    var location: CGPoint = .zero
+}
+
+/// What the cached content depends on.
+private struct DerivedKey: Equatable {
+    var recipe: Recipe?
+    var servings: Int?
+}
+
+/// Everything the detail list derives from the recipe: the scaled recipe, which steps use which
+/// ingredient, and each step's styled text (normal and done) and durations. Parsing step text
+/// is the costly part, so it's done once here rather than on every body pass.
+private nonisolated struct DerivedContent: Sendable {
+    struct Step: Sendable {
+        var text: AttributedString
+        var doneText: AttributedString
+        var durations: [(text: String, duration: StepDuration)]
+    }
+
+    let source: Recipe
+    let servings: Int?
+    let shown: Recipe
+    let usages: [IngredientRef: [Int]]
+    let steps: [Step]
+
+    /// Parsing every step is the costly part: do it off the main thread.
+    @concurrent
+    static func build(recipe: Recipe, servings: Int?) async -> DerivedContent {
+        DerivedContent(recipe: recipe, servings: servings)
+    }
+
+    init(recipe: Recipe, servings: Int?) {
+        source = recipe
+        self.servings = servings
+        let shown = servings.map { recipe.scaled(toServings: $0) } ?? recipe
+        self.shown = shown
+        usages = IngredientMentions.usages(in: shown)
+        steps = shown.steps.enumerated().map { index, step in
+            Step(
+                text: RecipeDetailView.stepText(step, step: index, groups: shown.ingredientGroups, done: false),
+                doneText: RecipeDetailView.stepText(step, step: index, groups: shown.ingredientGroups, done: true),
+                durations: IngredientMentions.durations(in: step)
+            )
         }
     }
 }
@@ -540,7 +634,7 @@ private struct ChoiceList: View {
 }
 
 /// Internal URL carried by step mentions: `cookerz-ingredient://mention?step=2&ref=0.2&ref=1.0`.
-private enum IngredientLink {
+private nonisolated enum IngredientLink {
     static let scheme = "cookerz-ingredient"
 
     static func url(for refs: [IngredientRef], step: Int) -> URL? {
@@ -566,7 +660,7 @@ private enum IngredientLink {
 }
 
 /// Internal URL carried by step durations: `cookerz-timer://start?step=2&slot=0`.
-private enum TimerLink {
+private nonisolated enum TimerLink {
     static let scheme = "cookerz-timer"
 
     static func url(step: Int, slot: Int) -> URL? {

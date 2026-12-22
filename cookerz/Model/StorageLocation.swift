@@ -5,7 +5,7 @@ import Foundation
 ///
 /// The choice is per device (`UserDefaults`, never synced); the picked folder is remembered
 /// as a bookmark, which keeps working if the folder is renamed or moved.
-enum StorageLocation {
+nonisolated enum StorageLocation {
     private static let bookmarkKey = "storageFolderBookmark"
 
     #if os(macOS)

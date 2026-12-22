@@ -43,6 +43,14 @@ public struct RecipeLibrary: Sendable {
 
     /// Opens recipes below `dataRoot` and the index below `localRoot`.
     public init(dataRoot: URL, localRoot: URL) throws {
+        let index = try SearchIndex(fileURL: localRoot.appending(path: "Index/index.sqlite", directoryHint: .notDirectory))
+        try self.init(dataRoot: dataRoot, localRoot: localRoot, index: index)
+    }
+
+    /// Opens recipes below `dataRoot` with an index that's already open (the app opens the
+    /// local index first, to show the list before the iCloud folder is reachable).
+    /// When `dataRoot` isn't `localRoot`, images are cached below `localRoot`.
+    public init(dataRoot: URL, localRoot: URL, index: SearchIndex) throws {
         let store = try RecipeStore(directory: dataRoot.appending(path: "Recipes", directoryHint: .isDirectory))
         let images = dataRoot.standardizedFileURL == localRoot.standardizedFileURL
             ? nil

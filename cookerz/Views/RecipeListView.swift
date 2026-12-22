@@ -170,6 +170,9 @@ struct RecipeListView: View {
             }
             #endif
         }
+        // Read the recipe while its row is on screen, so tapping it opens instantly.
+        .onAppear { model.prefetch(row.id) }
+        .onDisappear { model.cancelPrefetch(row.id) }
     }
 
     @ViewBuilder
@@ -180,7 +183,7 @@ struct RecipeListView: View {
             .listStyle(.plain)
             .refreshable { await model.syncFromDisk() }
             .overlay {
-                if model.hasStarted && model.rows.isEmpty {
+                if model.isLoaded && model.rows.isEmpty {
                     emptyState
                 }
             }

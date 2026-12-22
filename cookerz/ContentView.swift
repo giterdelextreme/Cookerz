@@ -31,6 +31,10 @@ struct ContentView: View {
         }
         // Mac: the tabs become a sidebar, like Mail or Notes (iPhone keeps its tab bar).
         .tabViewStyle(.sidebarAdaptable)
+        #if os(iOS)
+        // Loads the keyboard just after launch so the first tap into a field doesn't freeze.
+        .background(KeyboardWarmup().frame(width: 0, height: 0))
+        #endif
         .alert("Something Went Wrong", isPresented: Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } }

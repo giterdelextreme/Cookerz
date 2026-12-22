@@ -49,4 +49,5 @@ struct ContentView: View {
 #Preview {
     ContentView()
         .environment(AppModel(library: nil))
+        .environment(KeepAwake())
 }

@@ -75,6 +75,7 @@ struct GroceryListView: View {
                     }
                     .disabled(model.groceries.items.isEmpty)
                 }
+                KeepAwakeToolbarItem()
                 SettingsToolbarItem(isPresented: $isShowingSettings)
                 ToolbarItem(placement: .keyboard) {
                     Button("Done") { isAddingItem = false }
@@ -167,4 +168,5 @@ private struct GroceryRow: View {
 #Preview {
     GroceryListView()
         .environment(AppModel(library: nil))
+        .environment(KeepAwake())
 }

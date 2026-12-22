@@ -82,6 +82,7 @@ struct PantryListView: View {
                 ToolbarItem(placement: .secondaryAction) {
                     Button("Expiry Reminders", systemImage: "bell") { sheet = .reminders }
                 }
+                KeepAwakeToolbarItem()
                 SettingsToolbarItem(isPresented: $isShowingSettings)
             }
             .sheet(isPresented: $isShowingSettings) {
@@ -315,4 +316,5 @@ private struct PantryRemindersView: View {
 #Preview {
     PantryListView()
         .environment(AppModel(library: nil))
+        .environment(KeepAwake())
 }

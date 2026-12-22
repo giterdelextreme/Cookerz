@@ -209,6 +209,7 @@ struct RecipeListView: View {
                     DebugMenu()
                 }
                 #endif
+                KeepAwakeToolbarItem()
                 SettingsToolbarItem(isPresented: $isShowingSettings)
             }
             .sheet(isPresented: $isShowingSettings) {

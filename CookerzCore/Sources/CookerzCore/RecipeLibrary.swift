@@ -83,8 +83,16 @@ public struct RecipeLibrary: Sendable {
     /// added, edited or deleted elsewhere (another device, iCloud), and only those are read.
     @discardableResult
     public func syncIndex() async throws -> IndexSync {
-        let onDisk = await store.fileStates()
+        let onDisk = try await store.fileStates()
         let indexed = try await index.modificationDates()
+        if onDisk.isEmpty {
+            // Possibly iCloud not caught up yet: keep the index until a second refresh agrees.
+            guard await store.confirmsEmptyListing(indexedCount: indexed.count) else {
+                return IndexSync(pending: indexed.count)
+            }
+        } else {
+            await store.noteNonEmptyListing()
+        }
         let diff = ManifestDiff.diff(current: onDisk, manifest: indexed)
         let loaded = await store.loadStored(diff.changed)
         try await index.update(upserting: loaded, removing: diff.removed)

@@ -45,6 +45,8 @@ public struct StoreFingerprint: Sendable, Equatable {
 
 public enum RecipeStoreError: Error, Equatable {
     case notFound(UUID)
+    /// The recipes folder couldn't be listed (e.g. iCloud Drive not reachable yet).
+    case unreadableDirectory
 }
 
 /// The source of truth: one folder per recipe.
@@ -62,8 +64,9 @@ public actor RecipeStore {
     public static let photoFileName = "photo.heic"
 
     public nonisolated let directory: URL
-    private let fileManager = FileManager()
-    private let files: FileAccess
+    private nonisolated let files: FileAccess
+    /// Consecutive refreshes that listed no recipe at all while the index still had some.
+    private var emptyListings = 0
 
     public init(directory: URL) throws {
         self.directory = directory
@@ -120,7 +123,7 @@ public actor RecipeStore {
 
     /// Removes every recipe folder (used by the debug seed tools).
     public func deleteAll() throws {
-        for folder in recipeFolders() {
+        for folder in (try? recipeFolders()) ?? [] {
             try files.remove(folder.url)
         }
     }
@@ -156,7 +159,7 @@ public actor RecipeStore {
     public func loadAll() -> (recipes: [StoredRecipe], failures: [URL]) {
         var recipes: [StoredRecipe] = []
         var failures: [URL] = []
-        for folder in recipeFolders() {
+        for folder in (try? recipeFolders()) ?? [] {
             let url = folder.url.appending(path: Self.recipeFileName, directoryHint: .notDirectory)
             do {
                 let date = try files.modificationDate(of: url)
@@ -172,7 +175,7 @@ public actor RecipeStore {
     public func fingerprint() -> StoreFingerprint {
         var count = 0
         var latest: Date?
-        for folder in recipeFolders() {
+        for folder in (try? recipeFolders()) ?? [] {
             let url = folder.url.appending(path: Self.recipeFileName, directoryHint: .notDirectory)
             guard let date = try? files.modificationDate(of: url) else { continue }
             count += 1
@@ -183,24 +186,54 @@ public actor RecipeStore {
 
     /// The state of every recipe's `recipe.json`, from one directory listing and one `stat` per
     /// recipe (never reads contents). Folders without a `recipe.json` are left out.
-    func fileStates() -> [UUID: FileState] {
+    /// Throws when the folder can't be listed: that must never read as "every recipe was deleted".
+    @concurrent
+    nonisolated func fileStates() async throws -> [UUID: FileState] {
         var states: [UUID: FileState] = [:]
-        for folder in recipeFolders() {
+        for folder in try recipeFolders() {
             let state = files.state(of: folder.url.appending(path: Self.recipeFileName, directoryHint: .notDirectory))
             if state != .missing { states[folder.id] = state }
         }
         return states
     }
 
+    /// Whether an empty listing can be trusted when the index still has `indexedCount` recipes.
+    ///
+    /// An iCloud folder can list as empty for a moment at launch, before iCloud has caught up.
+    /// Removing everything then would wipe the list until the next refresh, so "everything
+    /// is gone" is only believed when two refreshes in a row agree.
+    func confirmsEmptyListing(indexedCount: Int) -> Bool {
+        guard indexedCount > 0 else {
+            emptyListings = 0
+            return true
+        }
+        emptyListings += 1
+        if emptyListings >= 2 {
+            emptyListings = 0
+            return true
+        }
+        return false
+    }
+
+    /// Resets the empty-listing check after a listing that found recipes.
+    func noteNonEmptyListing() {
+        emptyListings = 0
+    }
+
     // MARK: Helpers
 
     /// Sub-folders whose name is a UUID.
-    private func recipeFolders() -> [(id: UUID, url: URL)] {
-        let contents = (try? fileManager.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        )) ?? []
+    private nonisolated func recipeFolders() throws -> [(id: UUID, url: URL)] {
+        let contents: [URL]
+        do {
+            contents = try FileManager().contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            )
+        } catch {
+            throw RecipeStoreError.unreadableDirectory
+        }
         return contents.compactMap { url in
             UUID(uuidString: url.lastPathComponent).map { ($0, url) }
         }

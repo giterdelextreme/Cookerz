@@ -274,6 +274,41 @@ struct RecipeLibraryTests {
         #expect(try await library.syncIndex().changed == [id])
     }
 
+    @Test func unlistableFolderNeverEmptiesTheIndex() async throws {
+        try await library.save(SearchIndexTests.pasta)
+        // The recipes folder disappears (e.g. iCloud Drive not reachable at launch).
+        try FileManager.default.removeItem(at: library.store.directory)
+        await #expect(throws: RecipeStoreError.unreadableDirectory) { try await library.syncIndex() }
+        #expect(try await library.search("").count == 1)
+    }
+
+    @Test func emptyListingNeedsTwoRefreshesToRemoveEverything() async throws {
+        try await library.save(SearchIndexTests.pasta)
+        try await library.save(SearchIndexTests.soup)
+        try await library.store.delete(SearchIndexTests.pasta.id)
+        try await library.store.delete(SearchIndexTests.soup.id)
+
+        // First empty listing: could be iCloud catching up, so nothing is removed.
+        #expect(try await library.syncIndex() == IndexSync(pending: 2))
+        #expect(try await library.search("").count == 2)
+        // Second one agrees: the recipes really are gone.
+        #expect(try await library.syncIndex().removed.count == 2)
+        #expect(try await library.search("").isEmpty)
+    }
+
+    @Test func emptyListingCheckResetsWhenRecipesShowUp() async throws {
+        try await library.save(SearchIndexTests.pasta)
+        try await library.store.delete(SearchIndexTests.pasta.id)
+        #expect(try await library.syncIndex() == IndexSync(pending: 1))
+        // iCloud catches up: the recipe is back.
+        try await library.store.save(SearchIndexTests.pasta)
+        _ = try await library.syncIndex()
+        try await library.store.delete(SearchIndexTests.pasta.id)
+        // A new empty listing starts the count again.
+        #expect(try await library.syncIndex() == IndexSync(pending: 1))
+        #expect(try await library.search("").count == 1)
+    }
+
     @Test func dataAndIndexCanLiveInDifferentRoots() throws {
         let data = try TemporaryDirectory()
         let split = try RecipeLibrary(dataRoot: data.url, localRoot: temp.url)

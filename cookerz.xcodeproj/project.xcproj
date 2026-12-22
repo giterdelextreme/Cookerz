@@ -19,10 +19,25 @@
   "files": [
     { "kind": "folder", "path": "cookerz", "target-membership": [ "cookerz" ] },
     {
+      "kind": "folder",
+      "path": "CookerzSharz",
+      "target-membership": [
+        "CookerzSharz",
+      ],
+      "membership-exceptions": [
+        {
+          "target": "CookerzSharz",
+          "exclusions": [
+            "Info.plist",
+          ],
+        },
+      ],
+    }, {
       "kind": "group",
       "name": "Products",
       "children": [
         { "path": "<PRODUCTS>/cookerz.app", "id": "E7B73C5130CE367A003253D9", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/CookerzSharz.appex", "id": "E71E334830DA8163007D8DE7", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "cookerz/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy", "platforms": [ "ios" ] } ] },
       ],
     },
   ],
@@ -32,10 +47,18 @@
       "id": "E7B73C5030CE367A003253D9",
       "product": "Products/cookerz.app",
       "product-type": "application",
+      "dependencies": [
+        { "target": "CookerzSharz", "platforms": [ "ios" ] },
+      ],
       "build-phases": [
         "compile-sources",
         "frameworks",
         "resources",
+        {
+          "kind": "copy",
+          "name": "Embed Foundation Extensions",
+          "bundle-base-path": "plugins-directory",
+        },
       ],
       "package-product-members": [
         {
@@ -46,6 +69,8 @@
       "build-settings": {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]": "Config/cookerz-iOS.entitlements",
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": "Config/cookerz-iOS.entitlements",
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1",
         "DEVELOPMENT_TEAM": "HDLF2P7JXF",
@@ -84,6 +109,50 @@
         "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
         "SWIFT_VERSION": "5.0",
         "TARGETED_DEVICE_FAMILY": "1,2",
+      },
+    }, {
+      "name": "CookerzSharz",
+      "id": "E71E334730DA8163007D8DE7",
+      "product": "Products/CookerzSharz.appex",
+      "product-type": "app-extension",
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+      ],
+      "package-product-members": [
+        {
+          "product-name": "CookerzCore",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+      "build-settings": {
+        "CODE_SIGN_ENTITLEMENTS": "Config/CookerzSharz.entitlements",
+        "CODE_SIGN_STYLE": "Automatic",
+        "CURRENT_PROJECT_VERSION": "1",
+        "DEVELOPMENT_TEAM": "HDLF2P7JXF",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "CookerzSharz/Info.plist",
+        "INFOPLIST_KEY_CFBundleDisplayName": "Cookerz",
+        "INFOPLIST_KEY_NSHumanReadableCopyright": "",
+        "IPHONEOS_DEPLOYMENT_TARGET": "26.0",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/Frameworks",
+          "@executable_path/../../Frameworks",
+        ],
+        "MARKETING_VERSION": "1.0",
+        "PRODUCT_BUNDLE_IDENTIFIER": "alan.cookerz.CookerzSharz",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "SDKROOT": "iphoneos",
+        "SKIP_INSTALL": "YES",
+        "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_EMIT_LOC_STRINGS": "YES",
+        "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
+        "SWIFT_VERSION": "5.0",
+        "TARGETED_DEVICE_FAMILY": "1,2",
+        "VALIDATE_PRODUCT[config=Release]": "YES",
       },
     },
   ],

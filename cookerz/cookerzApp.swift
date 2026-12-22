@@ -23,8 +23,13 @@ struct cookerzApp: App {
                 #endif
                 // Pick up changes made on other devices whenever the app comes back.
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { Task { await model.syncFromDisk() } }
+                    if phase == .active {
+                        Task { await model.syncFromDisk() }
+                        Task { await model.importSharedLinks() }
+                    }
                 }
+                // Links shared from Safari & co. while the app wasn't running.
+                .task { await model.importSharedLinks() }
         }
         #if os(macOS)
         .defaultSize(width: 1180, height: 780)

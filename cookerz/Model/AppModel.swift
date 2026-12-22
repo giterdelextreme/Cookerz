@@ -65,6 +65,14 @@ final class AppModel {
     /// Bumped when a recipe changes on disk (another device), so an open detail view reloads.
     private(set) var recipeRevisions: [UUID: Int] = [:]
 
+    // MARK: Links shared from other apps
+
+    /// Shared links that couldn't be imported; the recipe list offers them one at a time.
+    var failedSharedLinks: [URL] = []
+    /// The recipe to open after importing shared links (set when exactly one was imported).
+    var sharedRecipeToOpen: UUID?
+    @ObservationIgnored private var isImportingSharedLinks = false
+
     @ObservationIgnored private let signposter = OSSignposter(subsystem: "alan.cookerz", category: "Performance")
     @ObservationIgnored private let logger = Logger(subsystem: "alan.cookerz", category: "Performance")
 
@@ -494,6 +502,29 @@ final class AppModel {
         if case .keep = photo {} else { thumbnails.remove(recipe.id) }
         if isNew { await placeOnTop(recipe.id) }
         await refresh()
+    }
+
+    /// Imports the links queued by the share extension (iPhone): each page's recipe and photo
+    /// are saved; links that fail go to `failedSharedLinks`. Runs at launch and on every return
+    /// to the foreground; does nothing when the queue is empty.
+    func importSharedLinks() async {
+        guard !isImportingSharedLinks, let queue = PendingLinks.shared(), !queue.isEmpty else { return }
+        isImportingSharedLinks = true
+        defer { isImportingSharedLinks = false }
+        await start()
+        guard library != nil else { return }
+        var imported: [UUID] = []
+        for url in queue.takeAll() {
+            do {
+                let result = try await WebRecipeImporter.importRecipe(from: url)
+                try await save(result.recipe, photo: result.images.map { .replace($0) } ?? .keep)
+                imported.append(result.recipe.id)
+            } catch {
+                logger.info("Shared link failed: \(error.localizedDescription, privacy: .public)")
+                failedSharedLinks.append(url)
+            }
+        }
+        if imported.count == 1 { sharedRecipeToOpen = imported[0] }
     }
 
     func delete(_ id: UUID) async {

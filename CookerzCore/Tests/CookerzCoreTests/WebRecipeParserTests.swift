@@ -133,3 +133,20 @@ struct WebRecipeParserTests {
         #expect(WebRecipeImporter.firstWebURL(in: "no link here") == nil)
     }
 }
+
+@Suite("Pending links")
+struct PendingLinksTests {
+    @Test func appendAndTakeAll() throws {
+        let folder = try TemporaryDirectory()
+        let queue = PendingLinks(fileURL: folder.appending("PendingLinks.json"))
+        let a = URL(string: "https://example.com/a")!
+        let b = URL(string: "https://example.com/b")!
+        #expect(queue.isEmpty)
+        try queue.append(a)
+        try queue.append(b)
+        try queue.append(a)
+        #expect(!queue.isEmpty)
+        #expect(queue.takeAll() == [a, b])
+        #expect(queue.takeAll().isEmpty)
+    }
+}

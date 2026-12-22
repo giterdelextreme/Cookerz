@@ -54,6 +54,12 @@ struct RecipeListView: View {
         #endif
     }
 
+    /// A failed shared link, identified by its address for `sheet(item:)`.
+    private struct SharedLink: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
+
     /// Opens a recipe: selects it on the Mac, pushes it on iPhone.
     private func open(_ id: UUID) {
         #if os(macOS)
@@ -227,6 +233,18 @@ struct RecipeListView: View {
             }
             .sheet(isPresented: $isImportingLink) {
                 ImportFromLinkView { id in open(id) }
+            }
+            // A link shared from another app that couldn't be imported: show why, one at a time.
+            .sheet(item: Binding(
+                get: { model.failedSharedLinks.first.map(SharedLink.init) },
+                set: { if $0 == nil, !model.failedSharedLinks.isEmpty { model.failedSharedLinks.removeFirst() } }
+            )) { link in
+                ImportFromLinkView(initialURL: link.url) { id in open(id) }
+            }
+            .onChange(of: model.sharedRecipeToOpen, initial: true) { _, id in
+                guard let id else { return }
+                model.sharedRecipeToOpen = nil
+                open(id)
             }
             .sheet(isPresented: $isFiltering) {
                 TagFilterSheet()

@@ -10,6 +10,10 @@ struct RecipeListView: View {
     @State private var isShowingSettings = false
     /// Navigation path, so an imported recipe can be opened right away.
     @State private var path: [UUID] = []
+    /// Mac: the recipe shown next to the list.
+    @State private var selection: UUID?
+    /// Recipe whose delete is waiting for confirmation.
+    @State private var recipeToDelete: UUID?
 
     /// Changing either value re-runs the (debounced) search.
     private struct SearchKey: Equatable {
@@ -18,26 +22,161 @@ struct RecipeListView: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        // Mac: the list stays on the left and the open recipe shows on the right.
+        // (A plain two-pane layout: a NavigationSplitView nested in the sidebar TabView gets
+        // the sidebar's inset twice and pushes the recipe off-centre.)
+        NavigationStack {
+            HStack(spacing: 0) {
+                recipeList
+                    .frame(width: 330)
+                Divider()
+                Group {
+                    if let selection {
+                        RecipeDetailView(id: selection) { self.selection = nil }
+                            .id(selection)
+                    } else {
+                        ContentUnavailableView("No Recipe Selected", systemImage: "book",
+                                               description: Text("Choose a recipe in the list."))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        #else
+        NavigationStack(path: $path) {
+            recipeList
+                .navigationDestination(for: UUID.self) { id in
+                    RecipeDetailView(id: id)
+                }
+        }
+        #endif
+    }
+
+    /// Opens a recipe: selects it on the Mac, pushes it on iPhone.
+    private func open(_ id: UUID) {
+        #if os(macOS)
+        selection = id
+        #else
+        path = [id]
+        #endif
+    }
+
+    private func delete(_ id: UUID) {
+        if selection == id { selection = nil }
+        Task { await model.delete(id) }
+    }
+
+    /// The list itself; on the Mac it drives the selection shown in the detail column.
+    @ViewBuilder
+    private var list: some View {
+        #if os(macOS)
+        List(selection: $selection) { listRows.listRowFont() }
+        #else
+        List { listRows }
+        #endif
+    }
+
+    @ViewBuilder
+    private var listRows: some View {
+        if !model.selectedTags.isEmpty {
+            ActiveFilterRow(tags: model.selectedTags.sorted()) {
+                model.selectedTags = []
+            }
+        }
+        let arranged = model.arrangedRows
+        if !arranged.pinned.isEmpty {
+            Section("Pinned") {
+                ForEach(arranged.pinned) { row in
+                    recipeRow(row, isPinned: true)
+                }
+                .onMove(perform: movePinned)
+            }
+            Section(othersTitle) {
+                ForEach(arranged.others) { row in
+                    recipeRow(row, isPinned: false)
+                }
+                .onMove(perform: moveOthers)
+            }
+        } else {
+            ForEach(arranged.others) { row in
+                recipeRow(row, isPinned: false)
+            }
+            .onMove(perform: moveOthers)
+        }
+    }
+
+    // Drag to reorder only in the full list; search results stay ranked by relevance.
+    private var movePinned: ((IndexSet, Int) -> Void)? {
+        guard !model.isSearching else { return nil }
+        return { model.movePinnedRecipes(fromOffsets: $0, toOffset: $1) }
+    }
+
+    private var moveOthers: ((IndexSet, Int) -> Void)? {
+        guard !model.isSearching else { return nil }
+        return { model.moveOtherRecipes(fromOffsets: $0, toOffset: $1) }
+    }
+
+    private var othersTitle: LocalizedStringKey {
+        model.isSearching ? "Other Results" : "Recipes"
+    }
+
+    /// One recipe with its actions: swipe (iPhone) or right-click (Mac) to pin or delete.
+    private func recipeRow(_ row: RecipeSummary, isPinned: Bool) -> some View {
+        rowLink(row, isPinned: isPinned)
+            .swipeActions(edge: .leading) {
+                pinButton(row.id, isPinned: isPinned)
+                    .tint(.orange)
+            }
+            .swipeActions {
+                // Not `.destructive`: that removes the row before the user has confirmed.
+                Button("Delete", systemImage: "trash") { recipeToDelete = row.id }
+                    .tint(.red)
+            }
+            #if os(macOS)
+            .contextMenu {
+                pinButton(row.id, isPinned: isPinned)
+                Divider()
+                Button("Delete", systemImage: "trash", role: .destructive) { recipeToDelete = row.id }
+            }
+            #endif
+            // On the row, so the prompt appears where it was swiped or right-clicked.
+            .confirmDeletion(
+                String(localized: "Delete “\(row.title)”?"),
+                isPresented: Binding(
+                    get: { recipeToDelete == row.id },
+                    set: { if !$0 { recipeToDelete = nil } }
+                )
+            ) {
+                delete(row.id)
+            }
+    }
+
+    private func pinButton(_ id: UUID, isPinned: Bool) -> some View {
+        Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") {
+            withAnimation { model.setPinned(!isPinned, id) }
+        }
+    }
+
+    /// iPhone: a link that pushes the recipe. Mac: a plain row; selecting it shows the recipe beside the list.
+    private func rowLink(_ row: RecipeSummary, isPinned: Bool) -> some View {
+        Group {
+            #if os(macOS)
+            RecipeRow(row: row, isPinned: isPinned)
+                .tag(row.id)
+            #else
+            NavigationLink(value: row.id) {
+                RecipeRow(row: row, isPinned: isPinned)
+            }
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private var recipeList: some View {
         @Bindable var model = model
 
-        NavigationStack(path: $path) {
-            List {
-                if !model.selectedTags.isEmpty {
-                    ActiveFilterRow(tags: model.selectedTags.sorted()) {
-                        model.selectedTags = []
-                    }
-                }
-                ForEach(model.rows) { row in
-                    NavigationLink(value: row.id) {
-                        RecipeRow(row: row)
-                    }
-                    .swipeActions {
-                        Button("Delete", systemImage: "trash", role: .destructive) {
-                            Task { await model.delete(row.id) }
-                        }
-                    }
-                }
-            }
+        list
             .listStyle(.plain)
             .refreshable { await model.syncFromDisk() }
             .overlay {
@@ -46,9 +185,6 @@ struct RecipeListView: View {
                 }
             }
             .navigationTitle("Recipes")
-            .navigationDestination(for: UUID.self) { id in
-                RecipeDetailView(id: id)
-            }
             .searchable(text: $model.query, prompt: "Title, ingredient, tag…")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -79,7 +215,7 @@ struct RecipeListView: View {
                 RecipeEditorView(original: nil)
             }
             .sheet(isPresented: $isImporting) {
-                ImportRecipeView { id in path = [id] }
+                ImportRecipeView { id in open(id) }
             }
             .sheet(isPresented: $isFiltering) {
                 TagFilterSheet()
@@ -95,7 +231,6 @@ struct RecipeListView: View {
                     await model.start()
                 }
             }
-        }
     }
 
     @ViewBuilder
@@ -118,17 +253,26 @@ struct RecipeListView: View {
     }
 }
 
-/// One list row: thumbnail, title, total time.
+/// One list row: thumbnail, title (with a pin when pinned), total time.
 struct RecipeRow: View {
     let row: RecipeSummary
+    var isPinned = false
 
     var body: some View {
         HStack(spacing: 12) {
             RecipeThumbnail(id: row.id, version: row.updatedAt, size: 56)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.title)
-                    .font(.headline)
-                    .lineLimit(2)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.caption.platformScaled)
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("Pinned")
+                    }
+                    Text(row.title)
+                        .font(.headline.platformScaled)
+                        .lineLimit(2)
+                }
                 if let minutes = row.totalMinutes {
                     Label(Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)),
                           systemImage: "clock")

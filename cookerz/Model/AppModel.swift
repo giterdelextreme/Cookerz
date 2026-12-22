@@ -36,6 +36,11 @@ final class AppModel {
     @ObservationIgnored private var pantrySave: Task<Void, Never>?
     /// Expiry notifications and their settings.
     let pantryReminders: PantryReminders
+    /// Pinned recipes and the custom list order, saved to `RecipeOrder.json` (synced).
+    private(set) var recipeOrder = RecipeOrder()
+    @ObservationIgnored private(set) var orderStore: RecipeOrderStore?
+    /// Last pending order save; each waits for the previous one so the newest arrangement wins.
+    @ObservationIgnored private var orderSave: Task<Void, Never>?
 
     // MARK: Storage state
 
@@ -59,11 +64,13 @@ final class AppModel {
 
     init(
         library: RecipeLibrary?, groceryStore: GroceryStore? = nil, pantryStore: PantryStore? = nil,
+        orderStore: RecipeOrderStore? = nil,
         timers: CookingTimers = CookingTimers(), pantryReminders: PantryReminders = PantryReminders()
     ) {
         self.library = library
         self.groceryStore = groceryStore
         self.pantryStore = pantryStore
+        self.orderStore = orderStore
         self.timers = timers
         self.pantryReminders = pantryReminders
         timers.reportError = { [weak self] message in self?.errorMessage = message }
@@ -152,6 +159,8 @@ final class AppModel {
         // Let this device's own pending writes land first.
         await grocerySave?.value
         await pantrySave?.value
+        await orderSave?.value
+        await loadRecipeOrder()
         let state = signposter.beginInterval("Sync")
         var pending = 0
         do {
@@ -219,6 +228,7 @@ final class AppModel {
         defer { isSwitchingStorage = false }
         await grocerySave?.value
         await pantrySave?.value
+        await orderSave?.value
         let source = folderURL ?? localRoot
         do {
             if source != picked {
@@ -244,6 +254,7 @@ final class AppModel {
         defer { isSwitchingStorage = false }
         await grocerySave?.value
         await pantrySave?.value
+        await orderSave?.value
         if let folder = folderURL {
             do {
                 _ = try await Task.detached { try LibraryMerge.merge(from: folder, into: localRoot) }.value
@@ -268,6 +279,7 @@ final class AppModel {
         }
         groceries = GroceryList()
         pantry = Pantry()
+        recipeOrder = RecipeOrder()
         rows = []
         thumbnails.removeAll()
         recipeRevisions = [:]
@@ -284,8 +296,10 @@ final class AppModel {
 
     func save(_ recipe: Recipe, photo: PhotoChange = .keep) async throws {
         guard let library else { throw CocoaError(.fileWriteUnknown) }
+        let isNew = (try? await library.load(recipe.id)) == nil
         try await library.save(recipe, photo: photo)
         if case .keep = photo {} else { thumbnails.remove(recipe.id) }
+        if isNew { await placeOnTop(recipe.id) }
         await refresh()
     }
 
@@ -298,6 +312,85 @@ final class AppModel {
             errorMessage = "Could not delete the recipe: \(error.localizedDescription)"
         }
         await refresh()
+    }
+
+    // MARK: Pinning and order
+
+    /// Searching or filtering: results are ranked by relevance and can't be rearranged.
+    var isSearching: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !selectedTags.isEmpty
+    }
+
+    /// The rows split into the pinned section and the rest: the custom order normally,
+    /// relevance (pinned matches first) while searching.
+    var arrangedRows: (pinned: [RecipeSummary], others: [RecipeSummary]) {
+        isSearching ? recipeOrder.pinnedFirst(rows) : recipeOrder.arrange(rows)
+    }
+
+    func isPinned(_ id: UUID) -> Bool {
+        recipeOrder.isPinned(id)
+    }
+
+    func setPinned(_ isPinned: Bool, _ id: UUID) {
+        updateRecipeOrder { $0.setPinned(isPinned, id) }
+        // Unpinned: back to the very top of the list (above recipes never moved, too).
+        if !isPinned { Task { await placeOnTop(id) } }
+    }
+
+    func movePinnedRecipes(fromOffsets source: IndexSet, toOffset destination: Int) {
+        guard !isSearching else { return }
+        let shown = arrangedRows.pinned.map(\.id)
+        updateRecipeOrder { $0.movePinned(shown, fromOffsets: source, toOffset: destination) }
+    }
+
+    func moveOtherRecipes(fromOffsets source: IndexSet, toOffset destination: Int) {
+        guard !isSearching else { return }
+        let shown = arrangedRows.others.map(\.id)
+        updateRecipeOrder { $0.moveOthers(shown, fromOffsets: source, toOffset: destination) }
+    }
+
+    /// Puts a recipe (new, or just unpinned) at the top of the list, below the pinned ones.
+    private func placeOnTop(_ id: UUID) async {
+        guard let library, let all = try? await library.search("") else { return }
+        let others = recipeOrder.arrange(all).others.map(\.id)
+        updateRecipeOrder { $0.placeNew(id, shownOthers: others) }
+    }
+
+    private func loadRecipeOrder() async {
+        guard let orderStore else { return }
+        do {
+            let loaded = try await orderStore.load()
+            if loaded != recipeOrder {
+                recipeOrder = loaded
+                cacheRecipeOrder()
+            }
+        } catch {
+            errorMessage = "Could not read the recipe order: \(error.localizedDescription)"
+        }
+    }
+
+    /// Keeps the local copy read at launch in step (written in the background; losing it only
+    /// means one launch shows the previous order until the synced file is read).
+    private func cacheRecipeOrder() {
+        guard let localRoot, let data = try? JSONEncoder().encode(recipeOrder) else { return }
+        let url = Self.orderCacheURL(localRoot: localRoot)
+        Task.detached(priority: .utility) { try? data.write(to: url, options: .atomic) }
+    }
+
+    /// Applies a change, then saves the arrangement in the background, after any earlier save.
+    private func updateRecipeOrder(_ change: (inout RecipeOrder) -> Void) {
+        change(&recipeOrder)
+        cacheRecipeOrder()
+        guard let orderStore else { return }
+        let snapshot = recipeOrder
+        orderSave = Task { [previous = orderSave] in
+            await previous?.value
+            do {
+                try await orderStore.save(snapshot)
+            } catch {
+                errorMessage = "Could not save the recipe order: \(error.localizedDescription)"
+            }
+        }
     }
 
     // MARK: Cooking progress

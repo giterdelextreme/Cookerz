@@ -76,6 +76,12 @@ struct RecipeDetailView: View {
                     }
                 }
                 ToolbarItem(placement: .secondaryAction) {
+                    let isPinned = model.isPinned(id)
+                    Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") {
+                        model.setPinned(!isPinned, id)
+                    }
+                }
+                ToolbarItem(placement: .secondaryAction) {
                     Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
                 }
             }

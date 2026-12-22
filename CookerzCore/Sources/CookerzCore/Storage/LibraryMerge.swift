@@ -2,7 +2,7 @@ import Foundation
 
 /// Copies one data root into another when switching storage (local ⇄ iCloud folder).
 ///
-/// Every recipe, grocery line and pantry product of `source` is copied when it's missing from
+/// Every recipe, grocery line and pantry product of `source` (and the list arrangement) is copied when it's missing from
 /// `destination` or older there (by file modification date). Nothing is ever deleted from
 /// either side, so the source stays a complete backup.
 public enum LibraryMerge {
@@ -35,6 +35,12 @@ public enum LibraryMerge {
             into: RecipeLibrary.pantryDirectory(root: destination),
             from, to
         )
+        // The list arrangement (pins, custom order): the newer file wins.
+        let order = source.appending(path: RecipeOrderStore.fileName, directoryHint: .notDirectory)
+        let destinationOrder = destination.appending(path: RecipeOrderStore.fileName, directoryHint: .notDirectory)
+        if shouldCopy(order, over: destinationOrder, from, to) {
+            try to.write(from.read(order), to: destinationOrder)
+        }
         return summary
     }
 

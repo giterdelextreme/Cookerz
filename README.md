@@ -12,6 +12,7 @@ No subscription, no server (sync goes through your own iCloud Drive), no third-p
 - **AI import**: "Paste Recipe JSON" creates a recipe from JSON produced by an AI assistant using the Cookerz prompt (`docs/ai-recipe-prompt.md`, also copyable from the app) or the skill in `docs/skills/cookerz-recipe/`.
 - **Photos**: from the photo library or the camera. They are downscaled on save to a ~256 px thumbnail and a ~1024 px detail image, both HEIC.
 - **Search**: ranked full-text search (SQLite FTS5) with prefix matching as you type. It ignores accents and case ("creme" finds "Crème").
+- **Reorder and pin**: drag recipes to reorder them (long-press and drag on iPhone, drag on the Mac). Pin a recipe to keep it in a "Pinned" section at the top, which can be reordered too: swipe right on iPhone, right-click on the Mac, or use Pin in the recipe's toolbar. New and imported recipes appear first, just below the pinned ones. Search results stay ranked by relevance (matching pinned recipes first) and can't be dragged. The arrangement is saved in `RecipeOrder.json` in the data folder, so it syncs with the iCloud folder; if two devices change it, the last one wins.
 - **Tag filter**: a recipe must have **all** selected tags.
 - **Scaling**: change the servings in the detail view and quantities are recalculated and converted to practical kitchen units. "Save as N Servings" rewrites the stored recipe.
 - **Step timers**: durations in steps ("3 minutes") get a clock button that starts a timer. Several timers can run at once and are shown in a tray at the bottom of the screen, with an alarm when they finish.
@@ -43,6 +44,7 @@ CookerzCore/            Local Swift package: all platform-neutral logic (shared 
   Storage/FileAccess    Coordinated file I/O for iCloud, per-item JSON folders, manifest diff, merge between roots
   Groceries/            GroceryList (merging, ordering) and GroceryStore (one JSON per line)
   Pantry/               Pantry model and PantryStore (one JSON per product)
+  Ordering/             RecipeOrder (pinned + custom order) and RecipeOrderStore (RecipeOrder.json)
   Search/SearchIndex    actor; SQLite FTS5 over the system SQLite C API (rebuildable cache)
   Images/ImageProcessor ImageIO downsampling + HEIC encoding (never decodes the full bitmap)
   Scaling/              Ingredient scaling, unit recognition, quantity formatting

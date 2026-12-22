@@ -8,10 +8,9 @@
 import CookerzCore
 import SwiftUI
 
-/// Root view: Recipes, Groceries and Pantry tabs, each with the cooking timer tray, and app-wide error alerts.
+/// Root view: Recipes, Groceries and Pantry tabs (a sidebar on the Mac), each with the cooking timer tray, and app-wide error alerts.
 struct ContentView: View {
     @Environment(AppModel.self) private var model
-
     var body: some View {
         TabView {
             Tab("Recipes", systemImage: "book") {
@@ -30,6 +29,8 @@ struct ContentView: View {
             // Expired or expiring within the reminder window.
             .badge(model.pantry.expiring(warningDays: model.pantryReminders.leadDays).count)
         }
+        // Mac: the tabs become a sidebar, like Mail or Notes (iPhone keeps its tab bar).
+        .tabViewStyle(.sidebarAdaptable)
         .alert("Something Went Wrong", isPresented: Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } }

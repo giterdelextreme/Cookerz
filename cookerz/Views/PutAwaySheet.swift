@@ -35,7 +35,7 @@ struct PutAwaySheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        SheetNavigationStack {
             Form {
                 ForEach($lines) { $line in
                     Section {
@@ -43,7 +43,7 @@ struct PutAwaySheet: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(line.name)
                                 Text(line.target.map { "→ \($0)" } ?? String(localized: "New pantry item"))
-                                    .font(.caption)
+                                    .font(.caption.platformScaled)
                                     .foregroundStyle(.secondary)
                             }
                         }

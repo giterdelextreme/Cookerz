@@ -15,46 +15,63 @@ struct PantryListView: View {
     var body: some View {
         NavigationStack {
             List {
-                if !model.pantry.products.isEmpty {
-                    Section {
-                        Picker("Show", selection: $filter) {
-                            ForEach(PantryFilter.allCases) { Text($0.title).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
-                    }
-                }
-                if filter != .low, searchText.isEmpty, !model.pantry.lowStock.isEmpty {
-                    runningLowSection
-                }
-                Section {
-                    ForEach(shownProducts) { product in
-                        Button { sheet = .edit(product.id) } label: {
-                            PantryRow(product: product, warningDays: model.pantryReminders.leadDays)
-                        }
-                        .foregroundStyle(.primary)
-                        .swipeActions(edge: .leading) {
-                            Button("Add Pack", systemImage: "plus") { sheet = .addPack(product.id) }
-                                .tint(.green)
-                        }
-                        .swipeActions(edge: .trailing) {
-                            Button("Delete", systemImage: "trash") { productToDelete = product }
-                                .tint(.red)
-                            Button("Add to Groceries", systemImage: "cart.badge.plus") {
-                                model.addToGroceries([product])
+                Group {
+                    if !model.pantry.products.isEmpty {
+                        Section {
+                            Picker("Show", selection: $filter) {
+                                ForEach(PantryFilter.allCases) { Text($0.title).tag($0) }
                             }
-                            .tint(.blue)
+                            .pickerStyle(.segmented)
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets())
                         }
-                        .contextMenu { contextMenu(for: product) }
+                    }
+                    if filter != .low, searchText.isEmpty, !model.pantry.lowStock.isEmpty {
+                        runningLowSection
+                    }
+                    Section {
+                        ForEach(shownProducts) { product in
+                            Button { sheet = .edit(product.id) } label: {
+                                PantryRow(product: product, warningDays: model.pantryReminders.leadDays)
+                            }
+                            .foregroundStyle(.primary)
+                            .swipeActions(edge: .leading) {
+                                Button("Add Pack", systemImage: "plus") { sheet = .addPack(product.id) }
+                                    .tint(.green)
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button("Delete", systemImage: "trash") { productToDelete = product }
+                                    .tint(.red)
+                                Button("Add to Groceries", systemImage: "cart.badge.plus") {
+                                    model.addToGroceries([product])
+                                }
+                                .tint(.blue)
+                            }
+                            .contextMenu { contextMenu(for: product) }
+                            // On the row, so the prompt appears where it was swiped or right-clicked.
+                            .confirmDeletion(
+                                String(localized: "Delete “\(product.name)”?"),
+                                isPresented: Binding(
+                                    get: { productToDelete?.id == product.id },
+                                    set: { if !$0 { productToDelete = nil } }
+                                ),
+                                message: String(localized: "This removes the item and all its packs.")
+                            ) {
+                                withAnimation { model.deletePantryProduct(product.id) }
+                            }
+                        }
+                    }
+                    if shownProducts.isEmpty {
+                        emptyState
+                            .frame(maxWidth: .infinity) // centred on the Mac too
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
                     }
                 }
-                if shownProducts.isEmpty {
-                    emptyState
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                }
+                .listRowFont()
             }
+            // Mac: centred column of readable width.
+            .readableWidth()
             .navigationTitle("Pantry")
             .refreshable { await model.syncFromDisk() }
             .searchable(text: $searchText, prompt: "Search Pantry")
@@ -85,18 +102,6 @@ struct PantryListView: View {
                 case .reminders:
                     PantryRemindersView()
                 }
-            }
-            .confirmationDialog(
-                "Delete \(productToDelete?.name ?? "")?", isPresented: Binding(
-                    get: { productToDelete != nil }, set: { if !$0 { productToDelete = nil } }
-                ),
-                titleVisibility: .visible, presenting: productToDelete
-            ) { product in
-                Button("Delete", role: .destructive) {
-                    withAnimation { model.deletePantryProduct(product.id) }
-                }
-            } message: { _ in
-                Text("This removes the item and all its packs.")
             }
         }
     }
@@ -208,18 +213,18 @@ private struct PantryRow: View {
                     }
                 }
                 Text(detail)
-                    .font(.caption)
+                    .font(.caption.platformScaled)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             if let expiry = product.earliestExpiry {
                 VStack(alignment: .trailing, spacing: 2) {
                     ExpiryText(day: expiry, warningDays: warningDays)
-                        .font(.callout)
+                        .font(.callout.platformScaled)
                     // With several packs, say how much is actually going bad.
                     if product.batches.count > 1, let urgent = product.urgentAmount(warningDays: warningDays) {
                         Text(expiry < .today() ? "\(urgent) expired" : "\(urgent) to use")
-                            .font(.caption)
+                            .font(.caption.platformScaled)
                             .foregroundStyle(expiry < .today() ? .red : .orange)
                     }
                 }
@@ -279,7 +284,7 @@ private struct PantryRemindersView: View {
 
     var body: some View {
         @Bindable var reminders = model.pantryReminders
-        NavigationStack {
+        SheetNavigationStack {
             Form {
                 Section {
                     Toggle("Remind Me", isOn: Binding(

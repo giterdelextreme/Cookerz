@@ -14,31 +14,37 @@ struct GroceryListView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    TextField("Add Item", text: $newItem)
-                        .focused($isAddingItem)
-                        .submitLabel(.done)
-                        .onSubmit(addItem)
-                }
-                Section {
-                    ForEach(model.groceries.displayOrder) { item in
-                        GroceryRow(item: item) { model.toggleGrocery(item.id) }
-                            .swipeActions {
-                                Button("Delete", systemImage: "trash", role: .destructive) {
-                                    withAnimation { model.removeGrocery(item.id) }
+                Group {
+                    Section {
+                        TextField("Add Item", text: $newItem)
+                            .focused($isAddingItem)
+                            .submitLabel(.done)
+                            .onSubmit(addItem)
+                    }
+                    Section {
+                        ForEach(model.groceries.displayOrder) { item in
+                            GroceryRow(item: item) { model.toggleGrocery(item.id) }
+                                .swipeActions {
+                                    Button("Delete", systemImage: "trash", role: .destructive) {
+                                        withAnimation { model.removeGrocery(item.id) }
+                                    }
                                 }
-                            }
+                        }
+                    }
+                    if model.groceries.items.isEmpty {
+                        ContentUnavailableView(
+                            "No Groceries", systemImage: "cart",
+                            description: Text("Add a recipe from its detail screen, or type an item above.")
+                        )
+                        .frame(maxWidth: .infinity) // centred on the Mac too
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                     }
                 }
-                if model.groceries.items.isEmpty {
-                    ContentUnavailableView(
-                        "No Groceries", systemImage: "cart",
-                        description: Text("Add a recipe from its detail screen, or type an item above.")
-                    )
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                }
+                .listRowFont()
             }
+            // Mac: centred column of readable width.
+            .readableWidth()
             .navigationTitle("Groceries")
             .refreshable { await model.syncFromDisk() }
             .scrollDismissesKeyboard(.immediately)
@@ -117,7 +123,7 @@ private struct GroceryRow: View {
                     .foregroundStyle(item.isChecked ? .secondary : .primary)
                 if let sources {
                     Text(sources)
-                        .font(.caption)
+                        .font(.caption.platformScaled)
                         .foregroundStyle(.secondary)
                 }
             }

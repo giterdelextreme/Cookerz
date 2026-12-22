@@ -132,7 +132,7 @@ struct RecipeRow: View {
                 if let minutes = row.totalMinutes {
                     Label(Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)),
                           systemImage: "clock")
-                        .font(.subheadline)
+                        .font(.subheadline.platformScaled)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -181,12 +181,12 @@ private struct ActiveFilterRow: View {
     var body: some View {
         HStack {
             Label(tags.joined(separator: " + "), systemImage: "tag")
-                .font(.subheadline)
+                .font(.subheadline.platformScaled)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer()
             Button("Clear", action: clear)
-                .font(.subheadline)
+                .font(.subheadline.platformScaled)
         }
     }
 }
@@ -197,7 +197,7 @@ struct TagFilterSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        SheetNavigationStack {
             List(model.availableTags, id: \.self) { tag in
                 let isSelected = model.selectedTags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
                 Button {
@@ -218,6 +218,7 @@ struct TagFilterSheet: View {
                     }
                 }
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .listRowFont()
             }
             .navigationTitle("Filter by Tags")
             #if os(iOS)

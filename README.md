@@ -1,6 +1,6 @@
 # Cookerz
 
-A native, lightweight cooking app for iPhone (it also builds for macOS). This repository is the **proof of concept**: store, index, search and scale recipes, each with a small photo, using as few resources as possible.
+A native, lightweight cooking app for iPhone and Mac. This repository is the **proof of concept**: store, index, search and scale recipes, each with a small photo, using as few resources as possible.
 
 No subscription, no server (sync goes through your own iCloud Drive), no third-party dependencies.
 
@@ -36,7 +36,7 @@ Output always uses the short English labels (tsp, tbsp, g, kg, ml, cl, dl, l). E
 ## Architecture
 
 ```
-CookerzCore/            Local Swift package: all platform-neutral logic (shared with the future macOS app)
+CookerzCore/            Local Swift package: all platform-neutral logic (shared by the iOS and macOS app)
   Models/               Recipe, IngredientGroup, Ingredient (Codable, Sendable, schema `version` 2); IngredientMentions (step links)
   Import/               RecipeImport: pasted AI JSON → new Recipe; the AI prompt text
   Storage/RecipeStore   actor; one folder per recipe = source of truth
@@ -48,7 +48,7 @@ CookerzCore/            Local Swift package: all platform-neutral logic (shared 
   Scaling/              Ingredient scaling, unit recognition, quantity formatting
   RecipeLibrary         Coordinates store + index (incremental sync, rebuild)
   Debug/                Fake recipe generator (DEBUG only)
-cookerz/                iOS app (SwiftUI, @Observable, Liquid Glass): UI only
+cookerz/                iOS and macOS app, one multiplatform target (SwiftUI, @Observable, Liquid Glass): UI only
 ```
 
 ### On-disk layout
@@ -71,7 +71,7 @@ Application Support/Cookerz/Index/index.sqlite   # local only, never synced, saf
 ## Requirements
 
 - Xcode 27.2+
-- iOS 26.0+ (the project also builds for macOS and visionOS)
+- iOS 26.0+ / macOS 26.6+
 
 ## Build and test
 
@@ -101,5 +101,4 @@ Not part of the POC, but the design leaves room for:
 - Meal calendar tied to the pantry and the grocery list (recipes sent to the list will first be checked against the pantry)
 - Share-sheet import using a language model, website parsing
 - Personal notes UI (the `notes` field already exists)
-- macOS app reusing `CookerzCore`
 - AltStore re-signing

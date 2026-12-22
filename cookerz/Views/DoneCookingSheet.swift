@@ -28,7 +28,7 @@ struct DoneCookingSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        SheetNavigationStack {
             Form {
                 if rows.isEmpty {
                     ContentUnavailableView(
@@ -81,7 +81,7 @@ private struct DeductionRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.deduction.ingredientName)
                 Text(detail)
-                    .font(.caption)
+                    .font(.caption.platformScaled)
                     .foregroundStyle(isComparable || !row.include ? Color.secondary : Color.orange)
             }
         }

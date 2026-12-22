@@ -22,7 +22,7 @@ struct ImportRecipeView: View {
     @State private var didCopyPrompt = false
 
     var body: some View {
-        NavigationStack {
+        SheetNavigationStack {
             Form {
                 Section {
                     Button(didCopyPrompt ? "Prompt Copied" : "Copy AI Prompt",
@@ -148,7 +148,7 @@ private struct JSONEditorPage: View {
 
     var body: some View {
         TextEditor(text: $text)
-            .font(.system(.footnote, design: .monospaced))
+            .font(.system(.footnote, design: .monospaced).platformScaled)
             .focused($isFocused)
             .autocorrectionDisabled()
             #if os(iOS)
@@ -167,7 +167,7 @@ private struct JSONEditorPage: View {
                             ImportErrorLabel(error: error)
                         }
                     }
-                    .font(.footnote)
+                    .font(.footnote.platformScaled)
                     .lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal)
@@ -205,7 +205,7 @@ private struct RecipeImportPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(recipe.title)
-                .font(.headline)
+                .font(.headline.platformScaled)
                 .foregroundStyle(.primary)
             let groupNames = recipe.ingredientGroups.map(\.name).filter { !$0.isEmpty }
             if !groupNames.isEmpty {
@@ -217,7 +217,7 @@ private struct RecipeImportPreview: View {
                 Label("^[\(servings) serving](inflect: true)", systemImage: "person.2")
             }
         }
-        .font(.subheadline)
+        .font(.subheadline.platformScaled)
         .foregroundStyle(.secondary)
     }
 }

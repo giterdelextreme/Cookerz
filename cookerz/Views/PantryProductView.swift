@@ -22,11 +22,11 @@ struct PantryProductView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        SheetNavigationStack {
             Form {
                 Section("Item") {
                     TextField("Name", text: $draft.name)
-                        .font(.headline)
+                        .font(.headline.platformScaled)
                     TextField("Notes (brand, pack size…)", text: $draft.notes.orEmpty, axis: .vertical)
                         .lineLimit(1...4)
                 }
@@ -75,7 +75,7 @@ struct PantryProductView: View {
                             Button("Remove", role: .destructive) {
                                 withAnimation { draft.batches.removeAll { $0.id == batch.id } }
                             }
-                            .font(.caption)
+                            .font(.caption.platformScaled)
                             .textCase(nil)
                         }
                     }
@@ -172,7 +172,7 @@ struct AddPackSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        SheetNavigationStack {
             Form {
                 Section {
                     BatchFields(batch: $batch)

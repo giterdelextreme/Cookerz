@@ -363,7 +363,7 @@ private final class AlarmAlerter {
 
 // MARK: - Notifications
 
-/// Local notification when a timer ends (macOS, visionOS, or iOS without alarm permission).
+/// Local notification when a timer ends (macOS, or iOS without alarm permission).
 private final class NotificationAlerter {
     private let presenter = ForegroundNotificationPresenter()
 

@@ -16,10 +16,33 @@ struct cookerzApp: App {
         WindowGroup {
             ContentView()
                 .environment(model)
+                #if os(macOS)
+                .frame(minWidth: 760, minHeight: 520)
+                #endif
                 // Pick up changes made on other devices whenever the app comes back.
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { Task { await model.syncFromDisk() } }
                 }
         }
+        #if os(macOS)
+        .defaultSize(width: 1180, height: 780)
+        .commands {
+            // View menu: the Mac has no pull-to-refresh.
+            CommandGroup(after: .toolbar) {
+                Button("Refresh") { Task { await model.syncFromDisk() } }
+                    .keyboardShortcut("r")
+                Divider()
+            }
+        }
+        #endif
+
+        #if os(macOS)
+        Settings {
+            SettingsView()
+                .environment(model)
+                // Mac text is small by default (13 pt); make it a little larger.
+                .font(.platformBody)
+        }
+        #endif
     }
 }

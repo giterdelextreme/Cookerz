@@ -23,7 +23,7 @@ struct TimerTray: View {
                             withAnimation(.snappy) { isExpanded = false }
                         } label: {
                             Label("Collapse", systemImage: "chevron.down")
-                                .font(.footnote.weight(.semibold))
+                                .font(.footnote.platformScaled.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 6)
                                 .contentShape(.rect)
@@ -53,10 +53,10 @@ struct TimerTray: View {
                     .foregroundStyle(.orange)
                     .symbolEffect(.wiggle, options: .repeating, isActive: finished > 0)
                 Text("^[\(timers.count) timer](inflect: true)")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.platformScaled.weight(.semibold))
                 if finished > 0 {
                     Text("· \(finished) done")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.platformScaled.weight(.semibold))
                         .foregroundStyle(.orange)
                 } else if let next = timers.first(where: \.isRunning), case .running(let ends) = next.state {
                     Text("· next")
@@ -88,10 +88,10 @@ private struct TimerTrayRow: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(timer.recipeTitle)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.platformScaled.weight(.semibold))
                     .lineLimit(1)
                 Text("Step \(timer.stepIndex + 1) · \(timer.label)")
-                    .font(.caption)
+                    .font(.caption.platformScaled)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -100,7 +100,7 @@ private struct TimerTrayRow: View {
             switch timer.state {
             case .running(let ends):
                 Text(timerInterval: Date.now...max(Date.now, ends), countsDown: true)
-                    .font(.title3.weight(.semibold))
+                    .font(.title3.platformScaled.weight(.semibold))
                     .monospacedDigit()
                     .multilineTextAlignment(.trailing)
                     .frame(minWidth: 64, alignment: .trailing)
@@ -108,7 +108,7 @@ private struct TimerTrayRow: View {
                 iconButton("Pause", systemImage: "pause.fill") { timers.pause(timer.id) }
             case .paused(let remaining):
                 Text(CookingTimer.clock(remaining))
-                    .font(.title3.weight(.semibold))
+                    .font(.title3.platformScaled.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .frame(minWidth: 64, alignment: .trailing)
@@ -116,7 +116,7 @@ private struct TimerTrayRow: View {
                 iconButton("Resume", systemImage: "play.fill") { timers.resume(timer.id) }
             case .finished:
                 Label("Done", systemImage: "bell.fill")
-                    .font(.subheadline.weight(.bold))
+                    .font(.subheadline.platformScaled.weight(.bold))
                     .foregroundStyle(.white)
                     .symbolEffect(.wiggle, options: .repeating)
                     .padding(.horizontal, 10)
@@ -132,7 +132,7 @@ private struct TimerTrayRow: View {
     private func iconButton(_ title: LocalizedStringKey, systemImage: String, action: @escaping () -> Void) -> some View {
         Button(title, systemImage: systemImage, action: action)
             .labelStyle(.iconOnly)
-            .font(.body.weight(.semibold))
+            .font(.body.platformScaled.weight(.semibold))
             .frame(width: 34, height: 34)
             .background(Circle().fill(.orange.opacity(0.15)))
             .foregroundStyle(.orange)
@@ -142,13 +142,8 @@ private struct TimerTrayRow: View {
 }
 
 private extension View {
-    /// Liquid Glass where available; visionOS uses its own glass material.
-    @ViewBuilder
+    /// Liquid Glass tray.
     func trayBackground() -> some View {
-        #if os(visionOS)
-        glassBackgroundEffect(in: .rect(cornerRadius: 22))
-        #else
         glassEffect(.regular, in: .rect(cornerRadius: 22))
-        #endif
     }
 }

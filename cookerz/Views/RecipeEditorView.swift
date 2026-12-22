@@ -30,12 +30,12 @@ struct RecipeEditorView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        SheetNavigationStack {
             Form {
                 photoSection
                 Section("Recipe") {
                     TextField("Title", text: $draft.title)
-                        .font(.headline)
+                        .font(.headline.platformScaled)
                     TextField("Description", text: $draft.summary, axis: .vertical)
                         .lineLimit(2...5)
                 }
@@ -136,7 +136,7 @@ struct RecipeEditorView: View {
             Section {
                 if hasSeveralGroups {
                     TextField("Sub-recipe name (e.g. Sauce)", text: $group.name)
-                        .font(.headline)
+                        .font(.headline.platformScaled)
                 }
                 ForEach($group.ingredients) { $ingredient in
                     IngredientEditorRow(ingredient: $ingredient)
@@ -277,7 +277,7 @@ private struct IngredientEditorRow: View {
                 TextField("Ingredient", text: $ingredient.name)
             }
             TextField("Note (optional)", text: $ingredient.note)
-                .font(.subheadline)
+                .font(.subheadline.platformScaled)
                 .foregroundStyle(.secondary)
         }
     }

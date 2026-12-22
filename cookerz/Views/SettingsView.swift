@@ -6,9 +6,19 @@ struct SettingsToolbarItem: ToolbarContent {
     @Binding var isPresented: Bool
 
     var body: some ToolbarContent {
+        #if os(macOS)
+        // Settings is its own window on the Mac (also Cookerz ▸ Settings…, ⌘,).
+        ToolbarItem(placement: .primaryAction) {
+            SettingsLink {
+                Label("Settings", systemImage: "gearshape")
+            }
+            .help("Settings")
+        }
+        #else
         ToolbarItem(placement: .secondaryAction) {
             Button("Settings", systemImage: "gearshape") { isPresented = true }
         }
+        #endif
     }
 }
 
@@ -87,11 +97,17 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            #if os(macOS)
+            .formStyle(.grouped)
+            .frame(width: 460)
+            .fixedSize(horizontal: false, vertical: true)
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
+            #endif
             .fileImporter(isPresented: $isPickingFolder, allowedContentTypes: [.folder]) { result in
                 switch result {
                 case .success(let url):

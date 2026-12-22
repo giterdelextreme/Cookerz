@@ -151,8 +151,15 @@ public enum IngredientLineParser {
         "clove": "clove", "cloves": "clove", "gousse": "clove", "gousses": "clove",
         "stick": "stick", "sticks": "stick",
         "qt": "qt", "quart": "qt", "quarts": "qt", "pint": "pint", "pints": "pint",
-        "floz": "fl oz",
+        "floz": "fl oz", "fluidounce": "fl oz", "fluidounces": "fl oz",
+        "gal": "gallon", "gallon": "gallon", "gallons": "gallon",
     ]
+
+    /// The canonical spelling of a unit ("Cups" → "cup", "c. à s." → "tbsp"); `nil` if unknown.
+    static func canonicalUnit(_ text: String) -> String? {
+        if let unit = KitchenUnit(recognizing: text) { return unit.rawValue }
+        return freeUnits[KitchenUnit.normalize(text)]
+    }
 
     /// Units that make sense without a quantity in front ("pinch of salt", "pincée de sel").
     private static let unitlessUnits: Set<String> = ["pinch", "dash"]

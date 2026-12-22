@@ -62,7 +62,8 @@ public enum RecipeImport {
         return String(text[start...end])
     }
 
-    /// Trims every text, drops empty ingredients/groups/steps/tags, rejects a missing title.
+    /// Trims every text, drops empty ingredients/groups/steps/tags, rejects a missing title,
+    /// and converts US units to metric (`USUnitConverter`).
     static func cleaned(_ recipe: Recipe) throws -> Recipe {
         var recipe = recipe
         recipe.title = recipe.title.trimmed
@@ -88,7 +89,8 @@ public enum RecipeImport {
         recipe.prepMinutes = recipe.prepMinutes.flatMap { $0 > 0 ? $0 : nil }
         recipe.cookMinutes = recipe.cookMinutes.flatMap { $0 > 0 ? $0 : nil }
         recipe.servings = recipe.servings.flatMap { $0 > 0 ? $0 : nil }
-        return recipe
+        // Cups, ounces, °F, inches… become metric, like the rest of Cookerz.
+        return USUnitConverter.metricated(recipe)
     }
 
     /// "ingredientGroups[0].ingredients[2].quantity: expected a number" style message.

@@ -56,6 +56,15 @@ struct FileAccess: Sendable {
         return .missing
     }
 
+    /// Whether this device has the latest version of a present file. Always true outside iCloud
+    /// (local folders, or file providers that don't report a download status).
+    func isDownloaded(_ url: URL) -> Bool {
+        guard isCoordinated,
+              let status = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus
+        else { return true }
+        return status == .current
+    }
+
     /// Modification date after a write (throws if the file is missing).
     func modificationDate(of url: URL) throws -> Date {
         guard let date = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else {

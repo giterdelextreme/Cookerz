@@ -10,6 +10,7 @@ extension AppModel {
         do {
             let elapsed = try await clock.measure {
                 try await library.store.deleteAll()
+                await library.images?.removeAll()
                 try await RecipeGenerator().seed(count: count, into: library)
             }
             thumbnails.removeAll()

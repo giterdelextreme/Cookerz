@@ -60,10 +60,12 @@ The data lives in `Application Support/Cookerz/` until the user picks an iCloud 
 <data root>/Groceries/<uuid>.json      # one grocery line per file
 <data root>/Pantry/<uuid>.json         # one pantry product (with its packs) per file
 Application Support/Cookerz/Index/index.sqlite   # local only, never synced, safe to delete
+Application Support/Cookerz/ImageCache/<uuid>/thumb.heic, photo.heic   # iCloud folder only: on-device image copies, not backed up, safe to delete
 ```
 
 - No file is shared between items, so two devices editing different items never conflict. Editing the same item on two devices is last-writer-wins for that item only.
 - In iCloud, every read and write goes through `NSFileCoordinator`.
+- With an iCloud folder, recipe images are copied to this device the first time they're shown (photos also when a recipe is prefetched), so the list and recipes never read them from iCloud again, even if iCloud evicts its local copies. Saving or deleting a recipe updates its copies, a refresh drops the copies of recipes changed elsewhere, and switching storage clears them.
 - Each device keeps its own manifest (item id → file modification date), which is never synced. For recipes, the index stores it; for groceries and pantry, the stores keep it in memory. Pull-to-refresh, launch and returning to the foreground stat every file, then read only the files whose dates changed. Items iCloud hasn't downloaded yet are requested and picked up on a later refresh.
 - Picking a folder copies this device's data into it; going back to local copies the folder back. Either way, an item is copied only when it's missing or older at the destination, and nothing is deleted.
 - The old `GroceryList.json` and `Pantry.sqlite` are migrated once and kept as `*.migrated`.

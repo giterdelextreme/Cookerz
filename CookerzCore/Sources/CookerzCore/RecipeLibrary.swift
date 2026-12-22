@@ -26,22 +26,28 @@ public struct IndexSync: Sendable, Equatable {
 /// <data root>/Groceries/<uuid>.json     (see `GroceryStore`)
 /// <data root>/Pantry/<uuid>.json        (see `PantryStore`)
 /// <local root>/Index/index.sqlite       (local only, safe to delete)
+/// <local root>/ImageCache/<uuid>/…       (picked folder only, see `RecipeImageCache`)
 /// ```
 /// Every write goes to the store first, then incrementally to the index.
 public struct RecipeLibrary: Sendable {
     public let store: RecipeStore
     public let index: SearchIndex
+    /// On-device copies of the images, when the data lives in a picked folder.
+    public let images: RecipeImageCache?
 
-    public init(store: RecipeStore, index: SearchIndex) {
+    public init(store: RecipeStore, index: SearchIndex, images: RecipeImageCache? = nil) {
         self.store = store
         self.index = index
+        self.images = images
     }
 
     /// Opens recipes below `dataRoot` and the index below `localRoot`.
     public init(dataRoot: URL, localRoot: URL) throws {
         let store = try RecipeStore(directory: dataRoot.appending(path: "Recipes", directoryHint: .isDirectory))
-        let index = try SearchIndex(fileURL: localRoot.appending(path: "Index/index.sqlite", directoryHint: .notDirectory))
-        self.init(store: store, index: index)
+        let images = dataRoot.standardizedFileURL == localRoot.standardizedFileURL
+            ? nil
+            : try RecipeImageCache(directory: Self.imageCacheDirectory(localRoot: localRoot), store: store)
+        self.init(store: store, index: index, images: images)
     }
 
     /// Opens the standard layout with everything below `rootDirectory`.
@@ -54,6 +60,11 @@ public struct RecipeLibrary: Sendable {
         try FileManager.default
             .url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appending(path: "Cookerz", directoryHint: .isDirectory)
+    }
+
+    /// The on-device image copies (see `RecipeImageCache`).
+    public static func imageCacheDirectory(localRoot: URL) -> URL {
+        localRoot.appending(path: "ImageCache", directoryHint: .isDirectory)
     }
 
     /// The grocery lines below a data root.
@@ -94,6 +105,8 @@ public struct RecipeLibrary: Sendable {
             await store.noteNonEmptyListing()
         }
         let diff = ManifestDiff.diff(current: onDisk, manifest: indexed)
+        // Before re-indexing: if the app stops in between, the next sync finds the same changes.
+        await images?.remove(diff.changed + diff.removed)
         let loaded = await store.loadStored(diff.changed)
         try await index.update(upserting: loaded, removing: diff.removed)
         return IndexSync(changed: loaded.map(\.recipe.id), removed: diff.removed, pending: diff.pending)
@@ -101,19 +114,44 @@ public struct RecipeLibrary: Sendable {
 
     /// Reads every recipe and rebuilds the index from scratch.
     public func rebuildIndex() async throws {
+        await images?.removeAll()
         let (recipes, _) = await store.loadAll()
         try await index.rebuild(from: recipes)
     }
 
-    /// Saves to disk, then updates the index.
+    /// Saves to disk, then updates the image copies and the index.
     public func save(_ recipe: Recipe, photo: PhotoChange = .keep) async throws {
         let modificationDate = try await store.save(recipe, photo: photo)
+        if let images {
+            switch photo {
+            case .keep:
+                break
+            case .replace(let new):
+                // A failed copy only means it's read from the folder on first display.
+                if (try? await images.store(new, for: recipe.id)) == nil { await images.remove([recipe.id]) }
+            case .remove:
+                await images.remove([recipe.id])
+            }
+        }
         try await index.index(recipe, modificationDate: modificationDate)
     }
 
     public func delete(_ id: UUID) async throws {
         try await store.delete(id)
+        await images?.remove([id])
         try await index.remove(id)
+    }
+
+    /// A local file with the recipe's image: the on-device copy when the data is in a picked
+    /// folder, otherwise the stored file. `nil` when there's no such image (or not downloaded yet).
+    @concurrent
+    public func imageURL(for id: UUID, _ kind: RecipeImageCache.Kind) async -> URL? {
+        if let images { return await images.imageURL(for: id, kind) }
+        let url = switch kind {
+        case .thumbnail: store.thumbnailURL(for: id)
+        case .photo: store.photoURL(for: id)
+        }
+        return FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) ? url : nil
     }
 
     public func load(_ id: UUID) async throws -> Recipe {

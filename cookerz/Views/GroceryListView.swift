@@ -81,11 +81,13 @@ struct GroceryListView: View {
             .sheet(isPresented: $isPuttingAway) {
                 PutAwaySheet(items: model.groceries.displayOrder.filter(\.isChecked), pantry: model.pantry)
             }
-            .confirmationDialog("Clear the whole grocery list?", isPresented: $isConfirmingClearAll,
-                                titleVisibility: .visible) {
-                Button("Clear All", role: .destructive) {
-                    withAnimation { model.removeAllGroceries() }
-                }
+            // "Clear All" lives in the overflow menu, which closes when tapped: present from the screen.
+            .confirmDeletion(
+                String(localized: "Clear the whole grocery list?"),
+                isPresented: $isConfirmingClearAll,
+                actionTitle: String(localized: "Clear All")
+            ) {
+                withAnimation { model.removeAllGroceries() }
             }
         }
     }

@@ -78,12 +78,15 @@ struct RecipeDetailView: View {
                 }
             }
         }
-        .confirmationDialog("Delete this recipe?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
-            Button("Delete Recipe", role: .destructive) {
-                Task {
-                    await model.delete(id)
-                    dismiss()
-                }
+        // The Delete button lives in the overflow menu, which closes when tapped: present from the screen.
+        .confirmDeletion(
+            recipe.map { String(localized: "Delete “\($0.title)”?") } ?? String(localized: "Delete this recipe?"),
+            isPresented: $isConfirmingDelete
+        ) {
+            Task {
+                await model.delete(id)
+                onDelete?()
+                dismiss()
             }
         }
         .sheet(isPresented: $isEditing) {

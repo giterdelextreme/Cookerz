@@ -73,14 +73,6 @@ struct RecipeEditorView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
-            .confirmationDialog(
-                "Remove this sub-recipe and its ingredients?",
-                isPresented: Binding(get: { groupPendingRemoval != nil }, set: { if !$0 { groupPendingRemoval = nil } }),
-                titleVisibility: .visible,
-                presenting: groupPendingRemoval
-            ) { id in
-                Button("Remove Sub-recipe", role: .destructive) { draft.groups.removeAll { $0.id == id } }
-            }
             .onChange(of: pickerItem) { _, item in
                 guard let item else { return }
                 Task { await loadPickedPhoto(item) }
@@ -157,6 +149,18 @@ struct RecipeEditorView: View {
                 if hasSeveralGroups {
                     Button("Remove Sub-recipe", systemImage: "minus.circle", role: .destructive) {
                         removeGroup(group)
+                    }
+                    // On the button, so the prompt appears where it was tapped.
+                    .confirmDeletion(
+                        String(localized: "Remove this sub-recipe and its ingredients?"),
+                        isPresented: Binding(
+                            get: { groupPendingRemoval == group.id },
+                            set: { if !$0 { groupPendingRemoval = nil } }
+                        ),
+                        actionTitle: String(localized: "Remove Sub-recipe")
+                    ) {
+                        let id = group.id
+                        draft.groups.removeAll { $0.id == id }
                     }
                 }
             } header: {

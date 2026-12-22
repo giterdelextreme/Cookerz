@@ -52,6 +52,15 @@ struct SettingsView: View {
                         Button("Stop Using iCloud Folder", systemImage: "icloud.slash", role: .destructive) {
                             isConfirmingStop = true
                         }
+                        // On the button, so the prompt appears where it was tapped.
+                        .confirmDeletion(
+                            String(localized: "Stop using the iCloud folder?"),
+                            isPresented: $isConfirmingStop,
+                            actionTitle: String(localized: "Stop Using Folder"),
+                            message: String(localized: "Its recipes, groceries and pantry are copied to this device first. The folder itself is not changed, and other devices keep using it.")
+                        ) {
+                            Task { await model.useLocal() }
+                        }
                     }
                 }
                 .disabled(model.isSwitchingStorage)
@@ -90,13 +99,6 @@ struct SettingsView: View {
                 case .failure(let error):
                     model.errorMessage = "Could not pick the folder: \(error.localizedDescription)"
                 }
-            }
-            .confirmationDialog("Stop using the iCloud folder?", isPresented: $isConfirmingStop, titleVisibility: .visible) {
-                Button("Stop Using Folder", role: .destructive) {
-                    Task { await model.useLocal() }
-                }
-            } message: {
-                Text("Its recipes, groceries and pantry are copied to this device first. The folder itself is not changed, and other devices keep using it.")
             }
         }
     }

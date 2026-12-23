@@ -3,7 +3,8 @@ import SwiftUI
 
 /// After shopping: moves checked grocery lines into the pantry. Each line becomes a pack of the
 /// matching pantry item (or a new item), with the amount bought and an optional expiry date.
-/// Lines left unselected stay on the grocery list.
+/// Lines left unselected stay on the grocery list. Lines typed by hand that match no pantry item
+/// (laundry detergent, dish soap…) start unselected.
 struct PutAwaySheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -28,6 +29,8 @@ struct PutAwaySheet: View {
             let product = pantry.product(matching: item.name)
             return Line(
                 id: item.id, name: item.name, target: product?.name,
+                // Typed by hand and unknown to the pantry: likely non-food (detergent, soap…), so off by default.
+                include: !(item.isManual && product == nil),
                 quantity: amount?.quantity, unit: amount?.unit,
                 // The item's usual shelf life, else a week: easy to adjust, or switch off for non-perishables.
                 expiresOn: AddPackSheet.suggestedExpiry(for: product) ?? PantryDay.today().adding(days: 7)

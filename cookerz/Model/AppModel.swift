@@ -658,11 +658,11 @@ final class AppModel {
     // MARK: Groceries
 
     /// Sends every ingredient of `recipe` (as shown, i.e. already scaled) to the grocery list.
-    /// This is the single entry point for recipes.
+    /// This is the single entry point for recipes. Lines store the full need; what the pantry
+    /// already covers is subtracted when the list is shown (`GroceryItem.need(given:)`).
     /// - Returns: the number of ingredients added.
     @discardableResult
     func addToGroceries(_ recipe: Recipe) -> Int {
-        // Future: subtract what's already in the pantry here, before adding.
         let ingredients = recipe.ingredients
         return updateGroceries { $0.add(ingredients, fromRecipe: recipe.id, title: recipe.title) }
     }

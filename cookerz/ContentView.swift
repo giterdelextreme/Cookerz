@@ -27,7 +27,7 @@ struct ContentView: View {
                 GroceryListView()
                     .safeAreaInset(edge: .bottom, spacing: 0) { TimerTray() }
             }
-            .badge(model.groceries.uncheckedCount)
+            .badge(model.groceries.toBuyCount(given: model.pantry))
             Tab("Pantry", systemImage: "cabinet", value: .pantry) {
                 PantryListView()
                     .safeAreaInset(edge: .bottom, spacing: 0) { TimerTray() }

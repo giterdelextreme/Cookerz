@@ -21,14 +21,18 @@ struct GroceryListView: View {
                             .submitLabel(.done)
                             .onSubmit(addItem)
                     }
+                    let sections = sections
                     Section {
-                        ForEach(model.groceries.displayOrder) { item in
-                            GroceryRow(item: item) { model.toggleGrocery(item.id) }
-                                .swipeActions {
-                                    Button("Delete", systemImage: "trash", role: .destructive) {
-                                        withAnimation { model.removeGrocery(item.id) }
-                                    }
-                                }
+                        ForEach(sections.toBuy, id: \.item.id) { row($0) }
+                    }
+                    if !sections.inPantry.isEmpty {
+                        Section("Already in Pantry") {
+                            ForEach(sections.inPantry, id: \.item.id) { row($0) }
+                        }
+                    }
+                    if !sections.checked.isEmpty {
+                        Section {
+                            ForEach(sections.checked, id: \.item.id) { row($0) }
                         }
                     }
                     if model.groceries.items.isEmpty {
@@ -99,6 +103,26 @@ struct GroceryListView: View {
         }
     }
 
+    /// Lines still to buy, lines the pantry fully covers, then checked lines; each with its pantry need
+    /// (worked out once per render, from the full need minus the pantry).
+    private var sections: (toBuy: [NeededItem], inPantry: [NeededItem], checked: [NeededItem]) {
+        let rows = model.groceries.displayOrder.map { NeededItem(item: $0, need: $0.need(given: model.pantry)) }
+        return (
+            rows.filter { !$0.item.isChecked && !$0.need.isCovered },
+            rows.filter { !$0.item.isChecked && $0.need.isCovered },
+            rows.filter(\.item.isChecked)
+        )
+    }
+
+    private func row(_ row: NeededItem) -> some View {
+        GroceryRow(item: row.item, need: row.need) { model.toggleGrocery(row.item.id) }
+            .swipeActions {
+                Button("Delete", systemImage: "trash", role: .destructive) {
+                    withAnimation { model.removeGrocery(row.item.id) }
+                }
+            }
+    }
+
     /// Adds the typed line and keeps the keyboard up for the next one.
     /// Submitting an empty field closes the keyboard instead.
     private func addItem() {
@@ -111,9 +135,16 @@ struct GroceryListView: View {
     }
 }
 
-/// One grocery line: check button, "500 g flour", and the recipes it's for underneath.
+private struct NeededItem {
+    let item: GroceryItem
+    let need: GroceryNeed
+}
+
+/// One grocery line: check button, "500 g flour" (minus what the pantry has), the recipes it's for
+/// underneath, and a pantry note with a cabinet marker when the pantry covers some or all of it.
 private struct GroceryRow: View {
     let item: GroceryItem
+    let need: GroceryNeed
     let toggle: () -> Void
 
     var body: some View {
@@ -127,8 +158,19 @@ private struct GroceryRow: View {
                         .font(.caption.platformScaled)
                         .foregroundStyle(.secondary)
                 }
+                if let pantryNote {
+                    Text(pantryNote)
+                        .font(.caption.platformScaled)
+                        .foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if need != .notInPantry {
+                Image(systemName: need.isCovered ? "cabinet.fill" : "cabinet")
+                    .font(.caption.platformScaled)
+                    .foregroundStyle(need.isCovered ? Color.green : Color.secondary)
+                    .accessibilityHidden(true) // the pantry note says it
+            }
         }
         // The whole row toggles, not just the circle.
         .contentShape(.rect)
@@ -142,10 +184,30 @@ private struct GroceryRow: View {
     /// "500 g flour", struck through when checked (same look as a checked recipe ingredient).
     private var line: AttributedString {
         var line = AttributedString()
-        if let amount = item.amount() { line += AttributedString(amount + " ") }
+        if let amount = item.amountToBuy(need) { line += AttributedString(amount + " ") }
         line += AttributedString(item.name)
         if item.isChecked { line.strikethroughStyle = .single }
+        if need.isCovered { line.foregroundColor = .secondary }
         return line
+    }
+
+    /// What the pantry changes about this line: "Need 2 · you have 1", "You have 3",
+    /// or a reminder to check when the amounts can't be compared.
+    private var pantryNote: String? {
+        let have = need.have
+        switch need {
+        case .notInPantry:
+            return nil
+        case .covered:
+            return have.map { String(localized: "You have \($0)") } ?? String(localized: "In your pantry")
+        case .partly:
+            let total = item.amount() ?? ""
+            return have.map { String(localized: "Need \(total) · you have \($0)") }
+                ?? String(localized: "Need \(total)")
+        case .checkAmount:
+            return have.map { String(localized: "In pantry (\($0)) · check the amount") }
+                ?? String(localized: "In pantry · check the amount")
+        }
     }
 
     /// Which recipes need this line. When several did, each one's share is shown:

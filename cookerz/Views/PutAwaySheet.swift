@@ -22,8 +22,9 @@ struct PutAwaySheet: View {
 
     init(items: [GroceryItem], pantry: Pantry) {
         _lines = State(initialValue: items.map { item in
-            // Lines needing several kinds of units ("100 g + 2 tbsp") keep the first; it can be edited.
-            let amount = item.totals.first
+            // What was bought: the need minus the pantry. Lines needing several kinds of units
+            // ("100 g + 2 tbsp") keep the first; it can be edited.
+            let amount = (item.need(given: pantry).toBuy ?? item.totals).first
             let product = pantry.product(matching: item.name)
             return Line(
                 id: item.id, name: item.name, target: product?.name,

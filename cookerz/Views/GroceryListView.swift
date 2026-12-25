@@ -46,12 +46,42 @@ struct GroceryListView: View {
                 }
                 .listRowFont()
             }
-            // Mac: centred column of readable width.
-            .readableWidth()
+            .macFullWidthList()
             .navigationTitle("Groceries")
             .refreshable { await model.syncFromDisk() }
             .searchable(text: $searchText, prompt: "Search Groceries")
             .toolbar {
+                #if os(macOS)
+                // Mac: + and one ••• menu; Keep Awake is in the View menu, Settings is ⌘,.
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Add Item", systemImage: "plus") { isAddingItems = true }
+                        .help("Add items to the list")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("More", systemImage: "ellipsis") {
+                        Button("Put Away", systemImage: "cabinet") { isPuttingAway = true }
+                            .disabled(!model.groceries.items.contains(where: \.isChecked))
+                        Button("Clear Checked", systemImage: "checkmark.circle.badge.xmark") {
+                            withAnimation { model.removeCheckedGroceries() }
+                        }
+                        .disabled(!model.groceries.items.contains(where: \.isChecked))
+                        Menu("Remove Recipe", systemImage: "minus.circle") {
+                            ForEach(model.groceries.sourceRecipes, id: \.id) { source in
+                                Button(source.title) {
+                                    withAnimation { model.removeGroceries(fromRecipe: source.id) }
+                                }
+                            }
+                        }
+                        .disabled(model.groceries.sourceRecipes.isEmpty)
+                        Divider()
+                        Button("Clear All", systemImage: "trash", role: .destructive) {
+                            isConfirmingClearAll = true
+                        }
+                        .disabled(model.groceries.items.isEmpty)
+                    }
+                    .menuIndicator(.hidden)
+                }
+                #else
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add Item", systemImage: "plus") { isAddingItems = true }
                 }
@@ -83,6 +113,7 @@ struct GroceryListView: View {
                     .disabled(model.groceries.items.isEmpty)
                 }
                 SettingsToolbarItem(isPresented: $isShowingSettings)
+                #endif
             }
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()

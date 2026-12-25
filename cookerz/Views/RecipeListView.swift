@@ -11,8 +11,10 @@ struct RecipeListView: View {
     @State private var isShowingSettings = false
     /// Navigation path, so an imported recipe can be opened right away.
     @State private var path: [UUID] = []
-    /// Mac: the recipe shown next to the list.
-    @State private var selection: UUID?
+    #if os(macOS)
+    /// Mac: the recipe shown in the detail column (owned by the window's split view).
+    @Binding var selection: UUID?
+    #endif
     /// Recipe whose delete is waiting for confirmation.
     @State private var recipeToDelete: UUID?
 
@@ -24,26 +26,8 @@ struct RecipeListView: View {
 
     var body: some View {
         #if os(macOS)
-        // Mac: the list stays on the left and the open recipe shows on the right.
-        // (A plain two-pane layout: a NavigationSplitView nested in the sidebar TabView gets
-        // the sidebar's inset twice and pushes the recipe off-centre.)
-        NavigationStack {
-            HStack(spacing: 0) {
-                recipeList
-                    .frame(width: 330)
-                Divider()
-                Group {
-                    if let selection {
-                        RecipeDetailView(id: selection) { self.selection = nil }
-                            .id(selection)
-                    } else {
-                        ContentUnavailableView("No Recipe Selected", systemImage: "book",
-                                               description: Text("Choose a recipe in the list."))
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
+        // Mac: the middle column of the window's split view; the open recipe shows on the right.
+        recipeList
         #else
         NavigationStack(path: $path) {
             recipeList
@@ -70,7 +54,9 @@ struct RecipeListView: View {
     }
 
     private func delete(_ id: UUID) {
+        #if os(macOS)
         if selection == id { selection = nil }
+        #endif
         Task { await model.delete(id) }
     }
 
@@ -133,7 +119,7 @@ struct RecipeListView: View {
         rowLink(row, isPinned: isPinned)
             .swipeActions(edge: .leading) {
                 pinButton(row.id, isPinned: isPinned)
-                    .tint(.orange)
+                    .tint(Color.highlight)
             }
             .swipeActions {
                 // Not `.destructive`: that removes the row before the user has confirmed.
@@ -205,14 +191,11 @@ struct RecipeListView: View {
                         Button("Paste Recipe JSON", systemImage: "doc.on.clipboard") { isImporting = true }
                     }
                 }
-                ToolbarItem(placement: .secondaryAction) {
-                    Button("Filter", systemImage: model.selectedTags.isEmpty
-                           ? "line.3.horizontal.decrease.circle"
-                           : "line.3.horizontal.decrease.circle.fill") {
-                        isFiltering = true
-                    }
-                    .disabled(model.availableTags.isEmpty && model.selectedTags.isEmpty)
-                }
+                #if os(macOS)
+                // Mac: just + and Filter here; Settings is ⌘, and Keep Awake sits with the recipe.
+                ToolbarItem(placement: .primaryAction) { filterButton }
+                #else
+                ToolbarItem(placement: .secondaryAction) { filterButton }
                 #if DEBUG
                 ToolbarItem(placement: .secondaryAction) {
                     DebugMenu()
@@ -220,6 +203,7 @@ struct RecipeListView: View {
                 #endif
                 KeepAwakeToolbarItem()
                 SettingsToolbarItem(isPresented: $isShowingSettings)
+                #endif
             }
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()
@@ -261,6 +245,16 @@ struct RecipeListView: View {
             }
     }
 
+    private var filterButton: some View {
+        Button("Filter", systemImage: model.selectedTags.isEmpty
+               ? "line.3.horizontal.decrease.circle"
+               : "line.3.horizontal.decrease.circle.fill") {
+            isFiltering = true
+        }
+        .help("Filter by tags")
+        .disabled(model.availableTags.isEmpty && model.selectedTags.isEmpty)
+    }
+
     @ViewBuilder
     private var emptyState: some View {
         if !model.query.isEmpty {
@@ -294,7 +288,7 @@ struct RecipeRow: View {
                     if isPinned {
                         Image(systemName: "pin.fill")
                             .font(.caption.platformScaled)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Color.highlight)
                             .accessibilityLabel("Pinned")
                     }
                     Text(row.title)

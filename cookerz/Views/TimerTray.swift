@@ -50,14 +50,14 @@ struct TimerTray: View {
             HStack(spacing: 10) {
                 let finished = timers.filter(\.isFinished).count
                 Image(systemName: finished > 0 ? "bell.fill" : "timer")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.highlight)
                     .symbolEffect(.wiggle, options: .repeating, isActive: finished > 0)
                 Text("^[\(timers.count) timer](inflect: true)")
                     .font(.subheadline.platformScaled.weight(.semibold))
                 if finished > 0 {
                     Text("· \(finished) done")
                         .font(.subheadline.platformScaled.weight(.semibold))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.highlight)
                 } else if let next = timers.first(where: \.isRunning), case .running(let ends) = next.state {
                     Text("· next")
                         .foregroundStyle(.secondary)
@@ -121,7 +121,7 @@ private struct TimerTrayRow: View {
                     .symbolEffect(.wiggle, options: .repeating)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(.orange))
+                    .background(Capsule().fill(Color.highlight))
                 iconButton("Restart", systemImage: "arrow.counterclockwise") { timers.restart(timer.id) }
             }
             iconButton(timer.isFinished ? "Dismiss" : "Cancel", systemImage: "xmark") { timers.remove(timer.id) }
@@ -134,8 +134,8 @@ private struct TimerTrayRow: View {
             .labelStyle(.iconOnly)
             .font(.body.platformScaled.weight(.semibold))
             .frame(width: 34, height: 34)
-            .background(Circle().fill(.orange.opacity(0.15)))
-            .foregroundStyle(.orange)
+            .background(Circle().fill(Color.highlight.opacity(0.15)))
+            .foregroundStyle(Color.highlight)
             .buttonStyle(.plain)
             .contentShape(Circle())
     }

@@ -64,6 +64,15 @@ struct RecipeDetailView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        #if os(macOS)
+        // The header already shows the title in large type.
+        .toolbar(removing: .title)
+        .toolbar {
+            if recipe != nil {
+                macToolbar
+            }
+        }
+        #else
         .toolbar {
             if recipe != nil {
                 ToolbarItem(placement: .primaryAction) {
@@ -94,6 +103,7 @@ struct RecipeDetailView: View {
                 }
             }
         }
+        #endif
         // The Delete button lives in the overflow menu, which closes when tapped: present from the screen.
         .confirmDeletion(
             recipe.map { String(localized: "Delete “\($0.title)”?") } ?? String(localized: "Delete this recipe?"),
@@ -172,103 +182,16 @@ struct RecipeDetailView: View {
     private func content(for recipe: Recipe, derived: DerivedContent) -> some View {
         let servings = targetServings ?? recipe.servings
         let shown = derived.shown
-        let usages = derived.usages
         let progress = model.progress(for: recipe.id)
 
         return ScrollViewReader { proxy in
-            List {
-                Group {
-                    // The cached list thumbnail stands in until the full photo is decoded, so the
-                    // content doesn't jump down when it arrives.
-                    if let image = photo ?? model.thumbnails.image(for: recipe.id) {
-                        Section {
-                            RecipePhoto(image: image)
-                        }
-                    }
-
-                    Section {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(recipe.title)
-                                .font(.title2.platformScaled.bold())
-                            if !recipe.summary.isEmpty {
-                                Text(recipe.summary)
-                                    .foregroundStyle(.secondary)
-                            }
-                            MetadataLine(recipe: recipe)
-                        }
-                        .padding(.vertical, 4)
-                    }
-
-                    if let servings, let stored = recipe.servings {
-                        Section("Servings") {
-                            ServingsStepper(servings: Binding(
-                                get: { servings },
-                                set: { targetServings = $0 == stored ? nil : $0 }
-                            ))
-                            if let targetServings {
-                                Button("Save as \(targetServings) Servings", systemImage: "square.and.arrow.down") {
-                                    isConfirmingRewrite = true
-                                }
-                                .confirmationDialog(
-                                    "Rewrite the recipe for \(targetServings) servings?",
-                                    isPresented: $isConfirmingRewrite,
-                                    titleVisibility: .visible
-                                ) {
-                                    Button("Save Scaled Quantities") { saveScaled(shown) }
-                                } message: {
-                                    Text("The stored quantities are replaced with the scaled, rounded amounts.")
-                                }
-                            }
-                        }
-                    }
-
-                    ForEach(Array(shown.ingredientGroups.enumerated()), id: \.offset) { groupIndex, group in
-                        if !group.ingredients.isEmpty {
-                            Section(Self.title(of: group)) {
-                                ForEach(Array(group.ingredients.enumerated()), id: \.offset) { index, ingredient in
-                                    let ref = IngredientRef(group: groupIndex, index: index)
-                                    ingredientRow(ingredient, ref: ref, usedIn: usages[ref] ?? [], in: shown,
-                                                  done: progress.doneIngredients.contains(ref), proxy: proxy)
-                                        .id(DetailAnchor.ingredient(ref))
-                                        .listRowBackground(rowBackground(.ingredient(ref)))
-                                }
-                            }
-                        }
-                    }
-
-                    if !shown.steps.isEmpty {
-                        Section("Steps") {
-                            ForEach(Array(shown.steps.enumerated()), id: \.offset) { index, step in
-                                let done = progress.doneSteps.contains(index)
-                                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                    stepNumber(index, done: done, recipeID: recipe.id, usages: usages)
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        stepText(derived.steps[index], index: index, in: shown, done: done, proxy: proxy)
-                                        let durations = derived.steps[index].durations
-                                        if !durations.isEmpty {
-                                            // Not tappable when done; a running timer keeps going (and stays in the tray).
-                                            StepTimerButtons(recipe: shown, stepIndex: index, durations: durations)
-                                                .disabled(done)
-                                                .opacity(done ? 0.5 : 1)
-                                        }
-                                    }
-                                }
-                                .id(DetailAnchor.step(index))
-                                .listRowBackground(rowBackground(.step(index)))
-                            }
-                        }
-                    }
-
-                    if let url = recipe.sourceURL {
-                        Section("Source") {
-                            Link(url.host() ?? url.absoluteString, destination: url)
-                        }
-                    }
-                }
-                .listRowFont()
+            Group {
+                #if os(macOS)
+                macContent(for: recipe, derived: derived, servings: servings, progress: progress, proxy: proxy)
+                #else
+                listContent(for: recipe, derived: derived, servings: servings, progress: progress, proxy: proxy)
+                #endif
             }
-            // Mac: a centred column of readable width instead of edge-to-edge rows.
-            .readableWidth()
             // Step mentions are links with an internal URL; everything else (Source) opens normally.
             .environment(\.openURL, OpenURLAction { url in
                 if let (step, slot) = TimerLink.parse(url) {
@@ -295,6 +218,218 @@ struct RecipeDetailView: View {
         }
     }
 
+    /// iPhone: the recipe as a grouped list (photo banner, servings, ingredient groups, steps, source).
+    private func listContent(
+        for recipe: Recipe, derived: DerivedContent, servings: Int?, progress: CookingProgress, proxy: ScrollViewProxy
+    ) -> some View {
+        let shown = derived.shown
+        let usages = derived.usages
+        return List {
+            Group {
+                // The cached list thumbnail stands in until the full photo is decoded, so the
+                // content doesn't jump down when it arrives.
+                if let image = photo ?? model.thumbnails.image(for: recipe.id) {
+                    Section {
+                        RecipePhoto(image: image)
+                    }
+                }
+
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(recipe.title)
+                            .font(.title2.platformScaled.bold())
+                        if !recipe.summary.isEmpty {
+                            Text(recipe.summary)
+                                .foregroundStyle(.secondary)
+                        }
+                        MetadataLine(recipe: recipe)
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                if let servings, let stored = recipe.servings {
+                    Section("Servings") {
+                        servingsControls(servings: servings, stored: stored, shown: shown)
+                    }
+                }
+
+                ForEach(Array(shown.ingredientGroups.enumerated()), id: \.offset) { groupIndex, group in
+                    if !group.ingredients.isEmpty {
+                        Section(Self.title(of: group)) {
+                            ForEach(Array(group.ingredients.enumerated()), id: \.offset) { index, ingredient in
+                                let ref = IngredientRef(group: groupIndex, index: index)
+                                ingredientRow(ingredient, ref: ref, usedIn: usages[ref] ?? [], in: shown,
+                                              done: progress.doneIngredients.contains(ref), proxy: proxy)
+                                    .id(DetailAnchor.ingredient(ref))
+                                    .listRowBackground(rowBackground(.ingredient(ref)))
+                            }
+                        }
+                    }
+                }
+
+                if !shown.steps.isEmpty {
+                    Section("Steps") {
+                        ForEach(Array(shown.steps.enumerated()), id: \.offset) { index, _ in
+                            stepRow(index, derived: derived, recipeID: recipe.id,
+                                    done: progress.doneSteps.contains(index), proxy: proxy)
+                                .id(DetailAnchor.step(index))
+                                .listRowBackground(rowBackground(.step(index)))
+                        }
+                    }
+                }
+
+                if let url = recipe.sourceURL {
+                    Section("Source") {
+                        Link(url.host() ?? url.absoluteString, destination: url)
+                    }
+                }
+            }
+            .listRowFont()
+        }
+    }
+
+    /// The servings stepper, plus "Save as N Servings" once the count differs from the stored one.
+    @ViewBuilder
+    private func servingsControls(servings: Int, stored: Int, shown: Recipe) -> some View {
+        ServingsStepper(servings: Binding(
+            get: { servings },
+            set: { targetServings = $0 == stored ? nil : $0 }
+        ))
+        if let targetServings {
+            Button("Save as \(targetServings) Servings", systemImage: "square.and.arrow.down") {
+                isConfirmingRewrite = true
+            }
+            .confirmationDialog(
+                "Rewrite the recipe for \(targetServings) servings?",
+                isPresented: $isConfirmingRewrite,
+                titleVisibility: .visible
+            ) {
+                Button("Save Scaled Quantities") { saveScaled(shown) }
+            } message: {
+                Text("The stored quantities are replaced with the scaled, rounded amounts.")
+            }
+        }
+    }
+
+    /// One step: its number (tap to mark done), the text with mention links, and its timer buttons.
+    private func stepRow(
+        _ index: Int, derived: DerivedContent, recipeID: UUID, done: Bool, proxy: ScrollViewProxy
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            stepNumber(index, done: done, recipeID: recipeID, usages: derived.usages)
+            VStack(alignment: .leading, spacing: 8) {
+                stepText(derived.steps[index], index: index, in: derived.shown, done: done, proxy: proxy)
+                let durations = derived.steps[index].durations
+                if !durations.isEmpty {
+                    // Not tappable when done; a running timer keeps going (and stays in the tray).
+                    StepTimerButtons(recipe: derived.shown, stepIndex: index, durations: durations)
+                        .disabled(done)
+                        .opacity(done ? 0.5 : 1)
+                }
+            }
+        }
+    }
+
+    #if os(macOS)
+    /// Mac: a photo header the width of the window, then the ingredients in a card beside the
+    /// steps (stacked when the window is narrow). The body is capped so lines stay readable.
+    private func macContent(
+        for recipe: Recipe, derived: DerivedContent, servings: Int?, progress: CookingProgress, proxy: ScrollViewProxy
+    ) -> some View {
+        let shown = derived.shown
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                MacRecipeHeader(recipe: recipe, image: photo ?? model.thumbnails.image(for: recipe.id))
+
+                VStack(alignment: .leading, spacing: 32) {
+                    SideBySide {
+                        macIngredients(shown: shown, derived: derived, servings: servings,
+                                       stored: recipe.servings, progress: progress, proxy: proxy)
+                    } trailing: {
+                        if !shown.steps.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                MacSectionTitle("Steps")
+                                ForEach(Array(shown.steps.enumerated()), id: \.offset) { index, _ in
+                                    stepRow(index, derived: derived, recipeID: recipe.id,
+                                            done: progress.doneSteps.contains(index), proxy: proxy)
+                                        // Wrap long steps instead of truncating them to one line.
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .padding(.vertical, 10)
+                                        .padding(.horizontal, 12)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(rowBackground(.step(index)) ?? .clear, in: .rect(cornerRadius: 10))
+                                        .id(DetailAnchor.step(index))
+                                    if index < shown.steps.count - 1 {
+                                        Divider().padding(.leading, 44)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if let url = recipe.sourceURL {
+                        Label {
+                            Link(url.host() ?? url.absoluteString, destination: url)
+                        } icon: {
+                            Image(systemName: "link")
+                        }
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 36)
+                .padding(.vertical, 28)
+                .frame(maxWidth: 1200, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .font(.platformBody)
+        .multilineTextAlignment(.leading)
+        .ignoresSafeArea(edges: .top)
+    }
+
+    /// Mac: servings and every ingredient group, in a soft rounded card.
+    private func macIngredients(
+        shown: Recipe, derived: DerivedContent, servings: Int?, stored: Int?, progress: CookingProgress,
+        proxy: ScrollViewProxy
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            MacSectionTitle("Ingredients")
+            if let servings, let stored {
+                VStack(alignment: .leading, spacing: 8) {
+                    servingsControls(servings: servings, stored: stored, shown: shown)
+                }
+            }
+            ForEach(Array(shown.ingredientGroups.enumerated()), id: \.offset) { groupIndex, group in
+                if !group.ingredients.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        // A lone unnamed group needs no heading under "Ingredients".
+                        if shown.ingredientGroups.count > 1 || !group.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text(Self.title(of: group))
+                                .font(.subheadline.platformScaled.weight(.semibold))
+                                .foregroundStyle(.tint)
+                                .textCase(.uppercase)
+                                .padding(.bottom, 4)
+                        }
+                        ForEach(Array(group.ingredients.enumerated()), id: \.offset) { index, ingredient in
+                            let ref = IngredientRef(group: groupIndex, index: index)
+                            ingredientRow(ingredient, ref: ref, usedIn: derived.usages[ref] ?? [], in: shown,
+                                          done: progress.doneIngredients.contains(ref), proxy: proxy)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.vertical, 5)
+                                .padding(.horizontal, 8)
+                                .background(rowBackground(.ingredient(ref)) ?? .clear, in: .rect(cornerRadius: 8))
+                                .id(DetailAnchor.ingredient(ref))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: .rect(cornerRadius: 18))
+    }
+    #endif
+
     /// The recipe as shown: scaled to `targetServings` when the user changed them.
     private func displayed(_ recipe: Recipe) -> Recipe {
         targetServings.map { recipe.scaled(toServings: $0) } ?? recipe
@@ -316,6 +451,45 @@ struct RecipeDetailView: View {
         }
         .contentTransition(.symbolEffect(.replace))
     }
+
+    #if os(macOS)
+    /// Mac: groceries and Edit together, Done Cooking once cooking has started, keep-awake, then
+    /// everything else in one ••• menu.
+    @ToolbarContentBuilder
+    private var macToolbar: some ToolbarContent {
+        let isCooking = !model.progress(for: id).isEmpty
+        ToolbarItemGroup(placement: .primaryAction) {
+            groceryButton
+            Button("Edit", systemImage: "pencil") { isEditing = true }
+                .help("Edit this recipe")
+        }
+        if isCooking {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Done Cooking", systemImage: "fork.knife.circle") { isFinishingCooking = true }
+                    .help("Finish cooking and update the pantry")
+            }
+        }
+        KeepAwakeToolbarItem()
+        ToolbarItem(placement: .primaryAction) {
+            Menu("More", systemImage: "ellipsis") {
+                if !isCooking {
+                    Button("Done Cooking", systemImage: "fork.knife.circle") { isFinishingCooking = true }
+                } else {
+                    Button("Reset Progress", systemImage: "arrow.counterclockwise") {
+                        withAnimation { model.resetProgress(for: id) }
+                    }
+                }
+                let isPinned = model.isPinned(id)
+                Button(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") {
+                    model.setPinned(!isPinned, id)
+                }
+                Divider()
+                Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
+            }
+            .menuIndicator(.hidden)
+        }
+    }
+    #endif
 
     // MARK: Ingredient links
 
@@ -342,6 +516,8 @@ struct RecipeDetailView: View {
     ) -> some View {
         let label = Text(Self.ingredientLine(ingredient, linked: !steps.isEmpty, done: done))
             .foregroundStyle(done ? .secondary : .primary)
+            // Mac buttons centre multi-line labels; long ingredient lines read better ragged right.
+            .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
         // A crossed-out ingredient is plain text: no jump to its steps.
@@ -501,7 +677,7 @@ struct RecipeDetailView: View {
                 var duration = AttributedString(text)
                 if !done {
                     duration.link = TimerLink.url(step: index, slot: timerSlot)
-                    duration.foregroundColor = .orange
+                    duration.foregroundColor = Color("Highlight") // by name: this runs off the main actor
                 }
                 result += duration
                 timerSlot += 1
@@ -765,10 +941,10 @@ private struct StepTimerButton: View {
         }
         .font(.subheadline.platformScaled.weight(.semibold))
         .monospacedDigit()
-        .foregroundStyle(timer?.isFinished == true ? Color.white : Color.orange)
+        .foregroundStyle(timer?.isFinished == true ? Color.white : Color.highlight)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(Capsule().fill(timer?.isFinished == true ? Color.orange : Color.orange.opacity(0.15)))
+        .background(Capsule().fill(timer?.isFinished == true ? Color.highlight : Color.highlight.opacity(0.15)))
         .contentShape(Capsule())
     }
 
@@ -878,3 +1054,95 @@ private struct ServingsStepper: View {
         #endif
     }
 }
+
+#if os(macOS)
+/// Mac: the photo as a wide header with the title, summary and times over a soft dark fade.
+/// Without a photo, a band in the app's aubergine instead.
+private struct MacRecipeHeader: View {
+    let recipe: Recipe
+    let image: CGImage?
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            if let image {
+                Color.clear
+                    .overlay {
+                        Image(decorative: image, scale: 1)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                    .clipped()
+                // Darkest behind the text, so the title and summary stay readable on any photo.
+                LinearGradient(stops: [
+                    .init(color: .clear, location: 0.2),
+                    .init(color: .black.opacity(0.45), location: 0.55),
+                    .init(color: .black.opacity(0.8), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+            } else {
+                LinearGradient(colors: [.brandPlum, .brandAubergine],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(recipe.title)
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .lineLimit(3)
+                if !recipe.summary.isEmpty {
+                    Text(recipe.summary)
+                        .font(.title3.platformScaled)
+                        .foregroundStyle(.white.opacity(0.88))
+                        .lineLimit(3)
+                }
+                MetadataLine(recipe: recipe)
+            }
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.3), radius: 6, y: 1)
+            .padding(.horizontal, 36)
+            .padding(.bottom, 26)
+            .frame(maxWidth: 1200, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(height: image == nil ? 230 : 380)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// Two columns (a fixed-width leading one beside the rest) when there's room; stacked otherwise.
+private struct SideBySide<Leading: View, Trailing: View>: View {
+    var threshold: CGFloat = 820
+    var leadingWidth: CGFloat = 350
+    @ViewBuilder var leading: Leading
+    @ViewBuilder var trailing: Trailing
+    @State private var isWide = true
+
+    var body: some View {
+        // AnyLayout keeps the children's identity (and state) when switching.
+        let layout = isWide
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 36))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 32))
+        layout {
+            leading
+                .frame(width: isWide ? leadingWidth : nil)
+            trailing
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= threshold } action: { isWide = $0 }
+    }
+}
+
+/// "Ingredients", "Steps": the Mac recipe's section headings.
+private struct MacSectionTitle: View {
+    let title: LocalizedStringKey
+
+    init(_ title: LocalizedStringKey) {
+        self.title = title
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 22, weight: .bold, design: .rounded))
+            .padding(.bottom, 4)
+    }
+}
+#endif

@@ -35,6 +35,11 @@ struct PantryListView: View {
                                 PantryRow(product: product, warningDays: model.pantryReminders.leadDays)
                             }
                             .foregroundStyle(.primary)
+                            #if os(macOS)
+                            // A plain row, not a grey push button; the whole row stays clickable.
+                            .buttonStyle(.plain)
+                            .contentShape(.rect)
+                            #endif
                             .swipeActions(edge: .leading) {
                                 Button("Add Pack", systemImage: "plus") { sheet = .addPack(product.id) }
                                     .tint(.green)
@@ -70,8 +75,7 @@ struct PantryListView: View {
                 }
                 .listRowFont()
             }
-            // Mac: centred column of readable width.
-            .readableWidth()
+            .macFullWidthList()
             .navigationTitle("Pantry")
             .refreshable { await model.syncFromDisk() }
             .searchable(text: $searchText, prompt: "Search Pantry")
@@ -79,11 +83,19 @@ struct PantryListView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add Item", systemImage: "plus") { sheet = .new }
                 }
+                #if os(macOS)
+                // Mac: Keep Awake is in the View menu, Settings is ⌘,.
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Expiry Reminders", systemImage: "bell") { sheet = .reminders }
+                        .help("Expiry reminders")
+                }
+                #else
                 ToolbarItem(placement: .secondaryAction) {
                     Button("Expiry Reminders", systemImage: "bell") { sheet = .reminders }
                 }
                 KeepAwakeToolbarItem()
                 SettingsToolbarItem(isPresented: $isShowingSettings)
+                #endif
             }
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()

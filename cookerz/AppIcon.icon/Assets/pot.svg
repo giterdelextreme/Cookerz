@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Lid knob -->
+  <rect x="472" y="430" width="80" height="44" rx="22" fill="#FFF6EC"/>
+  <!-- Rim -->
+  <rect x="214" y="482" width="596" height="58" rx="29" fill="#FFF6EC"/>
+  <!-- Handles -->
+  <rect x="150" y="572" width="140" height="52" rx="26" fill="#FFF6EC"/>
+  <rect x="734" y="572" width="140" height="52" rx="26" fill="#FFF6EC"/>
+  <!-- Body -->
+  <path d="M258 556 H766 V700 C766 762 716 800 654 800 H370 C308 800 258 762 258 700 Z" fill="#FFF6EC"/>
+</svg>

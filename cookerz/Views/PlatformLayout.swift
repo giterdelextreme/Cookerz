@@ -14,6 +14,19 @@ extension View {
 }
 
 extension View {
+    /// macOS: lets a list fill the whole window, with roomy side margins,
+    /// instead of a narrow centred column with empty space either side.
+    func macFullWidthList() -> some View {
+        #if os(macOS)
+        listStyle(.inset)
+            .contentMargins(.horizontal, 28, for: .scrollContent)
+        #else
+        self
+        #endif
+    }
+}
+
+extension View {
     /// macOS: `List` resets its rows to its own 13 pt font, so the larger font must be applied to
     /// the content *inside* the list. Don't also set the same font above the list: SwiftUI then
     /// treats this one as unchanged and drops it, leaving the rows at 13 pt.

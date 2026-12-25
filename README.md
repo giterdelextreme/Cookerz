@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="iOS 26+" src="https://img.shields.io/badge/iOS-26%2B-5E2750?style=flat-square&logo=apple&logoColor=white">
+  <img alt="iOS 27+" src="https://img.shields.io/badge/iOS-27%2B-5E2750?style=flat-square&logo=apple&logoColor=white">
   <img alt="macOS 26.6+" src="https://img.shields.io/badge/macOS-26.6%2B-5E2750?style=flat-square&logo=apple&logoColor=white">
   <img alt="SwiftUI" src="https://img.shields.io/badge/SwiftUI-Liquid%20Glass-80396F?style=flat-square&logo=swift&logoColor=white">
   <img alt="No dependencies" src="https://img.shields.io/badge/dependencies-none-FF9A3C?style=flat-square">

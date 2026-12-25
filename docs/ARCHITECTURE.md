@@ -7,7 +7,7 @@ Design goals: native, lightweight, as few resources as possible, no server and n
 ## Requirements
 
 - Xcode 27.2+
-- iOS 26.0+ / macOS 26.6+
+- iOS 27.0+ / macOS 26.6+
 
 ## Build and test
 
@@ -50,9 +50,11 @@ CookerzCore/              Local Swift package: all platform-neutral logic, share
 cookerz/                  iOS and macOS app, one multiplatform target (SwiftUI, @Observable, Liquid Glass): UI only
   Model/                  AppModel, cooking timers, keep awake, pantry reminders, storage location
   Views/                  All screens
+    RecipeDetail/         The recipe screen, split by part (toolbar, rows, iPhone list, Mac layout)
 CookerzSharz/             iPhone share extension (shown as "Cookerz"): queues shared links for the app
 Config/                   Info.plist and entitlements
 docs/                     These docs, the AI prompt and the cookerz-recipe skill
+.swiftlint.yml            SwiftLint rules, checked on every build of the app and the share extension
 ```
 
 ## Storage and sync

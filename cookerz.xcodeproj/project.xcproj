@@ -14,6 +14,12 @@
     {
       "kind": "local",
       "path": "CookerzCore",
+    }, {
+      "kind": "remote",
+      "repository": "https://github.com/SimplyDanny/SwiftLintPlugins",
+      "version": {
+        "up-to-next-major-version": "0.65.1",
+      },
     },
   ],
   "files": [
@@ -48,6 +54,7 @@
       "product": "Products/cookerz.app",
       "product-type": "application",
       "dependencies": [
+        { "kind": "package", "package": "SwiftLintPlugins", "product-name": "SwiftLintBuildToolPlugin", "product-type": "build-tool-plugin" },
         { "target": "CookerzSharz", "platforms": [ "ios" ] },
       ],
       "build-phases": [
@@ -115,6 +122,9 @@
       "id": "E71E334730DA8163007D8DE7",
       "product": "Products/CookerzSharz.appex",
       "product-type": "app-extension",
+      "dependencies": [
+        { "kind": "package", "package": "SwiftLintPlugins", "product-name": "SwiftLintBuildToolPlugin", "product-type": "build-tool-plugin" },
+      ],
       "build-phases": [
         "compile-sources",
         "frameworks",

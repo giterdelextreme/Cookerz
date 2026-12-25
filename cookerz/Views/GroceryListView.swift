@@ -31,7 +31,8 @@ struct GroceryListView: View {
                     }
                     if model.groceries.items.isEmpty {
                         ContentUnavailableView(
-                            "No Groceries", systemImage: "cart",
+                            "No Groceries",
+                            systemImage: "cart",
                             description: Text("Add a recipe from its detail screen, or tap + to add an item.")
                         )
                         .frame(maxWidth: .infinity) // centred on the Mac too
@@ -138,14 +139,14 @@ struct GroceryListView: View {
 
     /// Lines still to buy, lines the pantry fully covers, then checked lines; each with its pantry need
     /// (worked out once per render, from the full need minus the pantry). Only lines matching the search.
-    private var sections: (toBuy: [NeededItem], inPantry: [NeededItem], checked: [NeededItem]) {
+    private var sections: GrocerySections {
         let rows = model.groceries.displayOrder
             .filter { searchText.isEmpty || $0.name.localizedStandardContains(searchText) }
             .map { NeededItem(item: $0, need: $0.need(given: model.pantry)) }
-        return (
-            rows.filter { !$0.item.isChecked && !$0.need.isCovered },
-            rows.filter { !$0.item.isChecked && $0.need.isCovered },
-            rows.filter(\.item.isChecked)
+        return GrocerySections(
+            toBuy: rows.filter { !$0.item.isChecked && !$0.need.isCovered },
+            inPantry: rows.filter { !$0.item.isChecked && $0.need.isCovered },
+            checked: rows.filter(\.item.isChecked)
         )
     }
 
@@ -157,6 +158,15 @@ struct GroceryListView: View {
                 }
             }
     }
+}
+
+/// The grocery list split into its three sections.
+private struct GrocerySections {
+    /// Still to buy (the pantry doesn't cover them).
+    var toBuy: [NeededItem]
+    /// Unchecked, but the pantry already has enough.
+    var inPantry: [NeededItem]
+    var checked: [NeededItem]
 }
 
 /// Quick entry for hand-typed lines: the keyboard stays up so several can be typed in a row,

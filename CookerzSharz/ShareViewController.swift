@@ -6,7 +6,6 @@ import UniformTypeIdentifiers
 /// Share sheet entry "Cookerz": saves the shared web link in the App Group queue
 /// (`PendingLinks`). The app fetches the page and imports the recipe next time it opens.
 final class ShareViewController: UIViewController {
-
     private let state = ShareState()
 
     override func viewDidLoad() {

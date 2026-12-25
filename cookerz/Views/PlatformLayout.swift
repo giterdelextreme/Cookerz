@@ -77,4 +77,3 @@ struct SheetNavigationStack<Content: View>: View {
         #endif
     }
 }
-

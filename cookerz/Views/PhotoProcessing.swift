@@ -9,7 +9,6 @@ import UIKit
 
 /// Off-main-actor wrappers around `ImageProcessor` for the editor.
 enum PhotoProcessing {
-
     /// Downsamples picked image data into the HEIC thumbnail + detail pair.
     @concurrent
     nonisolated static func images(from data: Data) async throws -> RecipeImages {

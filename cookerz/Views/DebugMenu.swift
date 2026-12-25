@@ -15,7 +15,8 @@ extension AppModel {
             }
             thumbnails.removeAll()
             await refresh()
-            return "Seeded \(count.formatted()) recipes in \(elapsed.formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 1))))."
+            let seconds = elapsed.formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 1)))
+            return "Seeded \(count.formatted()) recipes in \(seconds)."
         } catch {
             return "Seeding failed: \(error.localizedDescription)"
         }

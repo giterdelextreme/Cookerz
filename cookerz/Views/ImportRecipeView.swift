@@ -30,7 +30,10 @@ struct ImportRecipeView: View {
                         copyPrompt()
                     }
                 } footer: {
-                    Text("Paste the prompt into an AI assistant, add the recipe text after it, then paste the JSON it answers here.")
+                    Text("""
+                        Paste the prompt into an AI assistant, add the recipe text after it, \
+                        then paste the JSON it answers here.
+                        """)
                 }
 
                 Section {
@@ -206,8 +209,13 @@ struct RecipeImportPreview: View {
             if !groupNames.isEmpty {
                 Label(groupNames.joined(separator: ", "), systemImage: "square.stack")
             }
-            Label("^[\(recipe.ingredients.count) ingredient](inflect: true) · ^[\(recipe.steps.count) step](inflect: true)",
-                  systemImage: "list.bullet")
+            Label(
+                """
+                ^[\(recipe.ingredients.count) ingredient](inflect: true) · \
+                ^[\(recipe.steps.count) step](inflect: true)
+                """,
+                systemImage: "list.bullet"
+            )
             if let servings = recipe.servings {
                 Label("^[\(servings) serving](inflect: true)", systemImage: "person.2")
             }

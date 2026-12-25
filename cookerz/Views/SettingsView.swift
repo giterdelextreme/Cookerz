@@ -50,7 +50,11 @@ struct SettingsView: View {
                 } header: {
                     Text("Storage")
                 } footer: {
-                    Text("Pick a folder in iCloud Drive to use the same recipes, grocery list and pantry on all your devices. To share with someone, share that folder from the Files app, then pick it in Cookerz on their device.")
+                    Text("""
+                        Pick a folder in iCloud Drive to use the same recipes, grocery list and pantry \
+                        on all your devices. To share with someone, share that folder from the Files app, \
+                        then pick it in Cookerz on their device.
+                        """)
                 }
 
                 Section {
@@ -67,7 +71,10 @@ struct SettingsView: View {
                             String(localized: "Stop using the iCloud folder?"),
                             isPresented: $isConfirmingStop,
                             actionTitle: String(localized: "Stop Using Folder"),
-                            message: String(localized: "Its recipes, groceries and pantry are copied to this device first. The folder itself is not changed, and other devices keep using it.")
+                            message: String(localized: """
+                                Its recipes, groceries and pantry are copied to this device first. \
+                                The folder itself is not changed, and other devices keep using it.
+                                """)
                         ) {
                             Task { await model.useLocal() }
                         }

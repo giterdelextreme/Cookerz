@@ -32,8 +32,12 @@ struct DoneCookingSheet: View {
             Form {
                 if rows.isEmpty {
                     ContentUnavailableView(
-                        "Nothing From Your Pantry", systemImage: "cabinet",
-                        description: Text("None of this recipe's ingredients are in your pantry. Finishing clears the checkmarks.")
+                        "Nothing From Your Pantry",
+                        systemImage: "cabinet",
+                        description: Text("""
+                            None of this recipe's ingredients are in your pantry. \
+                            Finishing clears the checkmarks.
+                            """)
                     )
                 } else {
                     Section {

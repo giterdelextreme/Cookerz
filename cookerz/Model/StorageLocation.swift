@@ -24,7 +24,7 @@ nonisolated enum StorageLocation {
     /// Remembers `url`, a folder returned by the folder picker, for the next launches.
     /// The caller must already be accessing it (`startAccessingSecurityScopedResource()`).
     static func remember(_ url: URL) throws {
-        let bookmark = try url.bookmarkData(options: creationOptions, includingResourceValuesForKeys: nil, relativeTo: nil)
+        let bookmark = try bookmarkData(for: url)
         UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
     }
 
@@ -37,10 +37,14 @@ nonisolated enum StorageLocation {
         guard url.startAccessingSecurityScopedResource() else {
             throw CocoaError(.fileReadNoPermission, userInfo: [NSURLErrorKey: url])
         }
-        if isStale, let fresh = try? url.bookmarkData(options: creationOptions, includingResourceValuesForKeys: nil, relativeTo: nil) {
+        if isStale, let fresh = try? bookmarkData(for: url) {
             UserDefaults.standard.set(fresh, forKey: bookmarkKey)
         }
         return url
+    }
+
+    private static func bookmarkData(for url: URL) throws -> Data {
+        try url.bookmarkData(options: creationOptions, includingResourceValuesForKeys: nil, relativeTo: nil)
     }
 
     /// Back to local storage. `url` is the folder in use, if any (its access is released).

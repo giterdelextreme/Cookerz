@@ -132,13 +132,13 @@ struct PantryListView: View {
                 case .low: product.isLowStock
                 }
             }
-            .sorted { a, b in
-                if a.hasStock != b.hasStock { return a.hasStock }
-                switch (a.earliestExpiry, b.earliestExpiry) {
-                case let (x?, y?) where x != y: return x < y
+            .sorted { lhs, rhs in
+                if lhs.hasStock != rhs.hasStock { return lhs.hasStock }
+                switch (lhs.earliestExpiry, rhs.earliestExpiry) {
+                case let (lhsExpiry?, rhsExpiry?) where lhsExpiry != rhsExpiry: return lhsExpiry < rhsExpiry
                 case (.some, nil): return true
                 case (nil, .some): return false
-                default: return a.name.localizedStandardCompare(b.name) == .orderedAscending
+                default: return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
                 }
             }
     }
@@ -168,11 +168,11 @@ struct PantryListView: View {
         Button("Delete", systemImage: "trash", role: .destructive) { productToDelete = product }
     }
 
-    @ViewBuilder
-    private var emptyState: some View {
+    @ViewBuilder private var emptyState: some View {
         if model.pantry.products.isEmpty {
             ContentUnavailableView(
-                "Empty Pantry", systemImage: "cabinet",
+                "Empty Pantry",
+                systemImage: "cabinet",
                 description: Text("Add what you have at home with +, or put groceries away from the Groceries tab.")
             )
         } else if !searchText.isEmpty {
@@ -276,7 +276,7 @@ struct ExpiryText: View {
         switch day.days(since: today) {
         case 0: String(localized: "Today")
         case 1: String(localized: "Tomorrow")
-        case let n: String(localized: "In \(n) days")
+        case let days: String(localized: "In \(days) days")
         }
     }
 
@@ -308,7 +308,10 @@ private struct PantryRemindersView: View {
                         LabeledContent("Days Before Expiry", value: reminders.leadDays.formatted())
                     }
                 } footer: {
-                    Text("A notification at 9:00 lists what expires. Items within this many days are also shown in orange.")
+                    Text("""
+                        A notification at 9:00 lists what expires. \
+                        Items within this many days are also shown in orange.
+                        """)
                 }
             }
             .navigationTitle("Expiry Reminders")

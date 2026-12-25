@@ -33,8 +33,7 @@ struct ContentView: View {
             }
     }
 
-    @ViewBuilder
-    private var root: some View {
+    @ViewBuilder private var root: some View {
         #if os(macOS)
         MacRootView(tab: $tab)
         #else
@@ -107,8 +106,11 @@ private struct MacRootView: View {
                             RecipeDetailView(id: recipeSelection) { self.recipeSelection = nil }
                                 .id(recipeSelection)
                         } else {
-                            ContentUnavailableView("No Recipe Selected", systemImage: "fork.knife",
-                                                   description: Text("Choose a recipe in the list."))
+                            ContentUnavailableView(
+                                "No Recipe Selected",
+                                systemImage: "fork.knife",
+                                description: Text("Choose a recipe in the list.")
+                            )
                         }
                     }
                     .safeAreaInset(edge: .bottom, spacing: 0) { TimerTray() }

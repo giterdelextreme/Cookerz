@@ -30,6 +30,7 @@ struct KeyboardWarmup: UIViewRepresentable {
             accessibilityElementsHidden = true
         }
 
+        @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
         override func didMoveToWindow() {
@@ -61,7 +62,7 @@ struct KeyboardWarmup: UIViewRepresentable {
         }
 
         private static func hasFirstResponder(in view: UIView) -> Bool {
-            view.isFirstResponder || view.subviews.contains(where: hasFirstResponder)
+            view.isFirstResponder || view.subviews.contains { hasFirstResponder(in: $0) }
         }
     }
 }

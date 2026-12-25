@@ -28,10 +28,13 @@ struct PutAwaySheet: View {
             let amount = (item.need(given: pantry).toBuy ?? item.totals).first
             let product = pantry.product(matching: item.name)
             return Line(
-                id: item.id, name: item.name, target: product?.name,
+                id: item.id,
+                name: item.name,
+                target: product?.name,
                 // Typed by hand and unknown to the pantry: likely non-food (detergent, soap…), so off by default.
                 include: !(item.isManual && product == nil),
-                quantity: amount?.quantity, unit: amount?.unit,
+                quantity: amount?.quantity,
+                unit: amount?.unit,
                 // The item's usual shelf life, else a week: easy to adjust, or switch off for non-perishables.
                 expiresOn: AddPackSheet.suggestedExpiry(for: product) ?? PantryDay.today().adding(days: 7)
             )
@@ -53,8 +56,11 @@ struct PutAwaySheet: View {
                         }
                         if line.include {
                             AmountFields(quantity: $line.quantity, unit: $line.unit.orEmpty)
-                            OptionalDayPicker(title: "Expires", day: $line.expiresOn,
-                                              defaultDay: PantryDay.today().adding(days: 7))
+                            OptionalDayPicker(
+                                title: "Expires",
+                                day: $line.expiresOn,
+                                defaultDay: PantryDay.today().adding(days: 7)
+                            )
                         }
                     }
                 }
@@ -77,8 +83,13 @@ struct PutAwaySheet: View {
 
     private func putAway() {
         let chosen = lines.filter(\.include).map { line in
-            PutAwayLine(groceryID: line.id, name: line.name, quantity: line.quantity,
-                        unit: line.unit.nonBlank, expiresOn: line.expiresOn)
+            PutAwayLine(
+                groceryID: line.id,
+                name: line.name,
+                quantity: line.quantity,
+                unit: line.unit.nonBlank,
+                expiresOn: line.expiresOn
+            )
         }
         withAnimation { model.putAway(chosen) }
         dismiss()

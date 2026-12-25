@@ -54,7 +54,10 @@ final class PantryReminders {
         do {
             guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) else {
                 isEnabled = false
-                reportError(String(localized: "Notifications are turned off for Cookerz, so it can't remind you about expiring food. You can allow them in Settings."))
+                reportError(String(localized: """
+                    Notifications are turned off for Cookerz, so it can't remind you about expiring food. \
+                    You can allow them in Settings.
+                    """))
                 return
             }
             isEnabled = true
@@ -86,7 +89,12 @@ final class PantryReminders {
     }
 
     /// One request per reminder day, soonest first, skipping days already past.
-    static func requests(for pantry: Pantry, leadDays: Int, now: Date, calendar: Calendar = .current) -> [UNNotificationRequest] {
+    static func requests(
+        for pantry: Pantry,
+        leadDays: Int,
+        now: Date,
+        calendar: Calendar = .current
+    ) -> [UNNotificationRequest] {
         // Expiry day → product names expiring then.
         var byExpiry: [PantryDay: [String]] = [:]
         for product in pantry.products {
@@ -102,7 +110,8 @@ final class PantryReminders {
             }
             .prefix(maxScheduled)
             .map { expiry, date in
-                let names = byExpiry[expiry, default: []].sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                let names = byExpiry[expiry, default: []]
+                    .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
                 let content = UNMutableNotificationContent()
                 content.title = String(localized: "Expiring Soon")
                 content.body = body(names: names, expiry: expiry, leadDays: leadDays, calendar: calendar)
@@ -116,7 +125,8 @@ final class PantryReminders {
     /// "Milk and eggs expire in 2 days (Dec 16)."
     private static func body(names: [String], expiry: PantryDay, leadDays: Int, calendar: Calendar) -> String {
         let list = names.formatted(.list(type: .and))
-        let date = expiry.date(hour: 12, calendar: calendar)?.formatted(.dateTime.month(.abbreviated).day()) ?? expiry.string
+        let date = expiry.date(hour: 12, calendar: calendar)?
+            .formatted(.dateTime.month(.abbreviated).day()) ?? expiry.string
         switch leadDays {
         case 0: return String(localized: "\(list): expires today.")
         case 1: return String(localized: "\(list): expires tomorrow (\(date)).")

@@ -15,8 +15,8 @@ struct PantryProductView: View {
     init(original: PantryProduct?, onPickExisting: @escaping (PantryProduct.ID) -> Void = { _ in }) {
         self.original = original
         self.onPickExisting = onPickExisting
-        let product = original ?? PantryProduct(name: "", batches: [PantryBatch(addedAt: Recipe.timestamp())],
-                                                createdAt: Recipe.timestamp())
+        let now = Recipe.timestamp()
+        let product = original ?? PantryProduct(name: "", batches: [PantryBatch(addedAt: now)], createdAt: now)
         _draft = State(initialValue: product)
         _linkText = State(initialValue: product.buyURL?.absoluteString ?? "")
     }
@@ -83,7 +83,8 @@ struct PantryProductView: View {
                 Section {
                     Button("Add Pack", systemImage: "plus") {
                         withAnimation {
-                            draft.batches.append(PantryBatch(unit: draft.batches.last?.unit, addedAt: Recipe.timestamp()))
+                            let pack = PantryBatch(unit: draft.batches.last?.unit, addedAt: Recipe.timestamp())
+                            draft.batches.append(pack)
                         }
                     }
                 } footer: {
@@ -158,7 +159,8 @@ struct AddPackSheet: View {
         self.product = product
         let last = product.batches.max { $0.addedAt < $1.addedAt }
         _batch = State(initialValue: PantryBatch(
-            quantity: last?.quantity, unit: last?.unit,
+            quantity: last?.quantity,
+            unit: last?.unit,
             expiresOn: Self.suggestedExpiry(for: product),
             addedAt: Recipe.timestamp()
         ))
@@ -252,11 +254,13 @@ struct OptionalDayPicker: View {
         LabeledContent(title) {
             HStack {
                 if let current = day {
-                    DatePicker(title, selection: Binding(
-                        get: { current.date(hour: 12) ?? .now },
-                        set: { day = PantryDay($0) }
-                    ), displayedComponents: .date)
-                    .labelsHidden()
+                    let date = Binding {
+                        current.date(hour: 12) ?? .now
+                    } set: {
+                        day = PantryDay($0)
+                    }
+                    DatePicker(title, selection: date, displayedComponents: .date)
+                        .labelsHidden()
                 }
                 Toggle(title, isOn: Binding(
                     get: { day != nil },

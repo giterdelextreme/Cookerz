@@ -1,57 +1,8 @@
-import CookerzCore
 import Foundation
 import Observation
-import UserNotifications
 #if canImport(AlarmKit) && os(iOS)
 import AlarmKit
-import SwiftUI
 #endif
-
-/// A timer started from a step's duration. Any number can run at the same time.
-struct CookingTimer: Identifiable, Codable, Hashable {
-    enum State: Codable, Hashable {
-        case running(ends: Date)
-        case paused(remaining: TimeInterval)
-        case finished(at: Date)
-    }
-
-    var id = UUID()
-    var recipeID: UUID
-    var recipeTitle: String
-    /// 0-based step index.
-    var stepIndex: Int
-    /// Which duration of the step (a step can have several).
-    var slot: Int
-    /// The duration as written in the step ("3 minutes").
-    var label: String
-    var duration: TimeInterval
-    var state: State
-    /// `true` when an AlarmKit alarm rings for it, `false` for a local notification.
-    var usesAlarm = false
-
-    var isRunning: Bool {
-        if case .running = state { true } else { false }
-    }
-
-    var isFinished: Bool {
-        if case .finished = state { true } else { false }
-    }
-
-    /// "2:05", "1:02:05".
-    static func clock(_ interval: TimeInterval) -> String {
-        let seconds = Int(interval.rounded(.up))
-        return Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
-    }
-
-    /// Time left; zero once finished.
-    func remaining(at now: Date = .now) -> TimeInterval {
-        switch state {
-        case .running(let ends): max(0, ends.timeIntervalSince(now))
-        case .paused(let remaining): remaining
-        case .finished: 0
-        }
-    }
-}
 
 /// Every cooking timer of the app, wherever it was started. Survives relaunches (saved in
 /// `UserDefaults`). On iOS each running timer is an AlarmKit alarm set for its end time (rings
@@ -93,32 +44,29 @@ final class CookingTimers {
 
     /// Finished first, then running (soonest end first), then paused.
     var sorted: [CookingTimer] {
-        timers.sorted { a, b in
-            func rank(_ timer: CookingTimer) -> Int {
-                switch timer.state {
-                case .finished: 0
-                case .running: 1
-                case .paused: 2
-                }
+        func rank(_ timer: CookingTimer) -> Int {
+            switch timer.state {
+            case .finished: 0
+            case .running: 1
+            case .paused: 2
             }
-            if rank(a) != rank(b) { return rank(a) < rank(b) }
-            return a.remaining() < b.remaining()
+        }
+        return timers.sorted { lhs, rhs in
+            if rank(lhs) != rank(rhs) { return rank(lhs) < rank(rhs) }
+            return lhs.remaining() < rhs.remaining()
         }
     }
 
     /// The most recent timer for one duration of one step, if any.
-    func timer(recipeID: UUID, stepIndex: Int, slot: Int) -> CookingTimer? {
-        timers.last { $0.recipeID == recipeID && $0.stepIndex == stepIndex && $0.slot == slot }
+    func timer(for source: StepTimerSlot) -> CookingTimer? {
+        timers.last { $0.source.isSameDuration(as: source) }
     }
 
     // MARK: Actions
 
     /// Starts a new timer; existing ones keep running.
-    func start(recipeID: UUID, recipeTitle: String, stepIndex: Int, slot: Int, label: String, seconds: Int) {
-        let timer = CookingTimer(
-            recipeID: recipeID, recipeTitle: recipeTitle, stepIndex: stepIndex, slot: slot, label: label,
-            duration: TimeInterval(seconds), state: .running(ends: .now + TimeInterval(seconds))
-        )
+    func start(_ source: StepTimerSlot, label: String, seconds: Int) {
+        let timer = CookingTimer(source, label: label, seconds: seconds)
         timers.append(timer)
         changed()
         Task { await schedule(timer) }
@@ -142,9 +90,9 @@ final class CookingTimers {
     }
 
     /// What tapping a step's timer does: start it, pause or resume it, or dismiss it once finished.
-    func toggle(recipeID: UUID, recipeTitle: String, stepIndex: Int, slot: Int, label: String, seconds: Int) {
-        guard let timer = timer(recipeID: recipeID, stepIndex: stepIndex, slot: slot) else {
-            start(recipeID: recipeID, recipeTitle: recipeTitle, stepIndex: stepIndex, slot: slot, label: label, seconds: seconds)
+    func toggle(_ source: StepTimerSlot, label: String, seconds: Int) {
+        guard let timer = timer(for: source) else {
+            start(source, label: label, seconds: seconds)
             return
         }
         switch timer.state {
@@ -158,8 +106,7 @@ final class CookingTimers {
     func restart(_ id: UUID) {
         guard let timer = timers.first(where: { $0.id == id }) else { return }
         remove(id)
-        start(recipeID: timer.recipeID, recipeTitle: timer.recipeTitle, stepIndex: timer.stepIndex,
-              slot: timer.slot, label: timer.label, seconds: Int(timer.duration))
+        start(timer.source, label: timer.label, seconds: Int(timer.duration))
     }
 
     /// Stops and forgets a timer (running, paused or finished).
@@ -188,7 +135,10 @@ final class CookingTimers {
         case .denied:
             if !hasReportedAlarmDenial {
                 hasReportedAlarmDenial = true
-                reportError(String(localized: "Alarms are turned off for Cookerz, so timers use notifications instead. You can allow alarms in Settings."))
+                reportError(String(localized: """
+                    Alarms are turned off for Cookerz, so timers use notifications instead. \
+                    You can allow alarms in Settings.
+                    """))
             }
         case .failed(let message):
             reportError(message)
@@ -243,7 +193,7 @@ final class CookingTimers {
         var didChange = false
         for index in timers.indices {
             if case .running(let ends) = timers[index].state, ends <= now.addingTimeInterval(0.5) {
-                timers[index].state = .finished(at: ends)
+                timers[index].state = .finished(endedAt: ends)
                 didChange = true
             }
         }
@@ -288,119 +238,11 @@ final class CookingTimers {
             }
             seenAlarms.insert(alarm.id)
             if alarm.state == .alerting, timer.isRunning {
-                timers[index].state = .finished(at: .now)
+                timers[index].state = .finished(endedAt: .now)
                 didChange = true
             }
         }
         if didChange { changed() }
     }
     #endif
-}
-
-// MARK: - AlarmKit
-
-#if canImport(AlarmKit) && os(iOS)
-/// What the alarm carries about its timer (required by AlarmKit's attributes).
-nonisolated struct CookingTimerMetadata: AlarmMetadata {
-    var recipeTitle: String
-    /// 1-based step number.
-    var stepNumber: Int
-    /// The duration as written in the step ("3 minutes").
-    var label: String
-}
-
-/// Schedules cooking timers as AlarmKit alarms at their end time. Alert-only alarms (no
-/// countdown presentation), so no widget extension is needed: the countdown is in the app.
-private final class AlarmAlerter {
-    enum Outcome {
-        case scheduled
-        case denied
-        case failed(String)
-    }
-
-    func schedule(_ timer: CookingTimer) async -> Outcome {
-        let manager = AlarmManager.shared
-        do {
-            var state = manager.authorizationState
-            if state == .notDetermined {
-                state = try await manager.requestAuthorization()
-            }
-            guard state == .authorized else { return .denied }
-
-            let title = LocalizedStringResource(
-                stringLiteral: String(localized: "\(timer.recipeTitle): step \(timer.stepIndex + 1), \(timer.label) — done")
-            )
-            let alert: AlarmPresentation.Alert
-            if #available(iOS 26.1, *) {
-                alert = AlarmPresentation.Alert(title: title)
-            } else {
-                alert = AlarmPresentation.Alert(
-                    title: title,
-                    stopButton: AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.fill")
-                )
-            }
-            let attributes = AlarmAttributes(
-                presentation: AlarmPresentation(alert: alert),
-                metadata: CookingTimerMetadata(recipeTitle: timer.recipeTitle, stepNumber: timer.stepIndex + 1, label: timer.label),
-                tintColor: .orange
-            )
-            let configuration = AlarmManager.AlarmConfiguration.alarm(
-                schedule: .fixed(.now + max(1, timer.remaining())),
-                attributes: attributes
-            )
-            _ = try await manager.schedule(id: timer.id, configuration: configuration)
-            return .scheduled
-        } catch {
-            return .failed(String(localized: "Could not set the alarm: \(error.localizedDescription)"))
-        }
-    }
-
-    func cancel(_ id: UUID) {
-        try? AlarmManager.shared.cancel(id: id)
-    }
-}
-#endif
-
-// MARK: - Notifications
-
-/// Local notification when a timer ends (macOS, or iOS without alarm permission).
-private final class NotificationAlerter {
-    private let presenter = ForegroundNotificationPresenter()
-
-    /// Shows timer notifications as banners with sound while the app is in front too.
-    func installForegroundPresenter() {
-        UNUserNotificationCenter.current().delegate = presenter
-    }
-
-    func schedule(_ timer: CookingTimer, reportError: (String) -> Void) async {
-        let center = UNUserNotificationCenter.current()
-        do {
-            guard try await center.requestAuthorization(options: [.alert, .sound]) else {
-                reportError(String(localized: "Notifications are turned off for Cookerz, so timers can't alert you when they end. You can allow them in Settings."))
-                return
-            }
-            let content = UNMutableNotificationContent()
-            content.title = timer.recipeTitle
-            content.body = String(localized: "Step \(timer.stepIndex + 1): \(timer.label) — time's up!")
-            content.sound = .default
-            content.interruptionLevel = .timeSensitive
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, timer.remaining()), repeats: false)
-            try await center.add(UNNotificationRequest(identifier: timer.id.uuidString, content: content, trigger: trigger))
-        } catch {
-            reportError(String(localized: "Could not schedule the timer notification: \(error.localizedDescription)"))
-        }
-    }
-
-    func cancel(_ id: UUID) {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id.uuidString])
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id.uuidString])
-    }
-}
-
-private final class ForegroundNotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
-    nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
-    }
 }

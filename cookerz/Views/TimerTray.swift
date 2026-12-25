@@ -129,7 +129,11 @@ private struct TimerTrayRow: View {
         .padding(.vertical, 8)
     }
 
-    private func iconButton(_ title: LocalizedStringKey, systemImage: String, action: @escaping () -> Void) -> some View {
+    private func iconButton(
+        _ title: LocalizedStringKey,
+        systemImage: String,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(title, systemImage: systemImage, action: action)
             .labelStyle(.iconOnly)
             .font(.body.platformScaled.weight(.semibold))

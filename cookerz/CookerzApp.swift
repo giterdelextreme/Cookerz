@@ -1,5 +1,5 @@
 //
-//  cookerzApp.swift
+//  CookerzApp.swift
 //  cookerz
 //
 //  Created by Alan Wicht on 13.12.2026.
@@ -8,7 +8,7 @@
 import SwiftUI
 
 @main
-struct cookerzApp: App {
+struct CookerzApp: App {
     @State private var model = AppModel.makeDefault()
     @State private var keepAwake = KeepAwake()
     @Environment(\.scenePhase) private var scenePhase

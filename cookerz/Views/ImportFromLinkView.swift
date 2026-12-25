@@ -87,8 +87,7 @@ struct ImportFromLinkView: View {
         }
     }
 
-    @ViewBuilder
-    private var resultSection: some View {
+    @ViewBuilder private var resultSection: some View {
         switch phase {
         case .idle:
             EmptyView()
@@ -126,7 +125,10 @@ struct ImportFromLinkView: View {
                 }
             } footer: {
                 if case WebRecipeError.noRecipeFound = error {
-                    Text("This page has no machine-readable recipe. Paste the copied text into an AI assistant, then import its answer with “Paste Recipe JSON”.")
+                    Text("""
+                        This page has no machine-readable recipe. Paste the copied text into an AI assistant, \
+                        then import its answer with “Paste Recipe JSON”.
+                        """)
                 }
             }
         }

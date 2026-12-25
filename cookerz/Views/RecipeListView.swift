@@ -197,14 +197,13 @@ struct RecipeListView: View {
             .navigationTitle("Recipes")
             .searchable(text: $model.query, prompt: "Title, ingredient, tag…")
             .toolbar {
+                // The three ways to add a recipe, offered from the one + button.
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New Recipe", systemImage: "plus") { isCreating = true }
-                }
-                ToolbarItem(placement: .secondaryAction) {
-                    Button("Import from Link", systemImage: "link") { isImportingLink = true }
-                }
-                ToolbarItem(placement: .secondaryAction) {
-                    Button("Paste Recipe JSON", systemImage: "doc.on.clipboard") { isImporting = true }
+                    Menu("New Recipe", systemImage: "plus") {
+                        Button("New Recipe", systemImage: "square.and.pencil") { isCreating = true }
+                        Button("Import from Link", systemImage: "link") { isImportingLink = true }
+                        Button("Paste Recipe JSON", systemImage: "doc.on.clipboard") { isImporting = true }
+                    }
                 }
                 ToolbarItem(placement: .secondaryAction) {
                     Button("Filter", systemImage: model.selectedTags.isEmpty

@@ -2,8 +2,8 @@ import Foundation
 
 /// The shopping list, stored one line per file in `Groceries/` (see `GroceryStore`).
 ///
-/// Ingredients sent from recipes are merged into one line when their names match
-/// (ignoring case, accents and simple plurals), also within one recipe. Amounts are summed
+/// Ingredients sent from recipes, and lines typed by hand, are merged into one line when their
+/// names match (ignoring case, accents and simple plurals), also within one recipe. Amounts are summed
 /// when their units can be added (mass with mass, spoons with metric volumes, identical
 /// free-text units, counts with counts) and otherwise listed side by side ("100 g + 2 tbsp").
 /// Each line keeps every contribution, so removing a recipe subtracts exactly its share.
@@ -38,27 +38,39 @@ public struct GroceryList: Codable, Sendable, Hashable {
                 recipeID: recipeID, recipeTitle: title,
                 quantity: ingredient.quantity, unit: unit?.isEmpty == true ? nil : unit
             )
-            // One line per ingredient, whatever the units: incompatible amounts are listed side by side.
-            if let index = items.firstIndex(where: {
-                !$0.isChecked && !$0.isManual && Self.namesMatch($0.name, name)
-            }) {
-                items[index].contributions.append(contribution)
-            } else {
-                items.append(GroceryItem(name: name, contributions: [contribution], position: nextPosition))
-            }
+            merge(contribution, named: name)
             added += 1
         }
         return added
     }
 
-    /// Adds a free-text line ("dish soap", "2 lemons"). Manual lines are never merged.
+    /// Adds a line typed by hand ("dish soap", "2 lemons", "500 g flour"). A leading amount is
+    /// split off like an ingredient line, so "2 onions" joins an existing onion line (adding 2)
+    /// or starts one that reads "onion ×2". Text without an amount is kept as typed.
     /// - Returns: `false` when the text is blank.
     @discardableResult
     public mutating func addManual(_ text: String) -> Bool {
-        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return false }
-        items.append(GroceryItem(name: name, contributions: [GroceryContribution()], position: nextPosition))
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return false }
+        let parsed = IngredientLineParser.parse(typed)
+        if let quantity = parsed.quantity, !parsed.name.isEmpty {
+            let name = parsed.note.map { "\(parsed.name) (\($0))" } ?? parsed.name
+            merge(GroceryContribution(quantity: quantity, unit: parsed.unit), named: name)
+        } else {
+            merge(GroceryContribution(), named: typed)
+        }
         return true
+    }
+
+    /// Adds to the first matching **unchecked** line, else starts a new one. One line per name,
+    /// whatever the units: incompatible amounts are listed side by side.
+    /// A checked line is never merged into: it was already bought, so more is needed.
+    private mutating func merge(_ contribution: GroceryContribution, named name: String) {
+        if let index = items.firstIndex(where: { !$0.isChecked && Self.namesMatch($0.name, name) }) {
+            items[index].contributions.append(contribution)
+        } else {
+            items.append(GroceryItem(name: name, contributions: [contribution], position: nextPosition))
+        }
     }
 
     /// Position for a line appended now.

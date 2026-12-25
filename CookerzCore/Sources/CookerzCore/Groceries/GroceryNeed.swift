@@ -74,6 +74,40 @@ extension GroceryItem {
         return parts.isEmpty ? nil : parts.joined(separator: " + ")
     }
 
+    /// The whole line as shown in the list, given this line's `need`: counted items name first
+    /// ("onion ×2"), weights and volumes amount first ("500 g flour"), and just the name when
+    /// nothing is quantified ("salt").
+    public func label(_ need: GroceryNeed, locale: Locale = .current) -> String {
+        let amounts = need.toBuy ?? totals
+        if amounts.count == 1, amounts[0].unit == nil,
+           let count = QuantityFormatter.amount(for: amounts[0], locale: locale) {
+            return "\(Self.singular(name)) ×\(count)"
+        }
+        guard let amount = amountToBuy(need, locale: locale) else { return name }
+        return amount + " " + name
+    }
+
+    /// Simple singular of the last word, for "onion ×2" rather than "onions ×2"
+    /// ("tomatoes" → "tomato", "berries" → "berry", "oignons" → "oignon", "choux" → "chou").
+    static func singular(_ name: String) -> String {
+        let lower = name.lowercased()
+        guard let last = lower.split(separator: " ").last, last.count > 3 else { return name }
+        let drop: Int
+        var suffix = ""
+        if last.hasSuffix("ies") {
+            drop = 3; suffix = "y"
+        } else if ["oes", "ches", "shes", "xes", "sses"].contains(where: last.hasSuffix) {
+            drop = 2
+        } else if last.hasSuffix("s"), !last.hasSuffix("ss"), !last.hasSuffix("us"), !last.hasSuffix("is") {
+            drop = 1
+        } else if last.hasSuffix("aux") || last.hasSuffix("eux") || last.hasSuffix("oux") {
+            drop = 1
+        } else {
+            return name
+        }
+        return String(name.dropLast(drop)) + suffix
+    }
+
     /// A shortfall in a buyable form: pieces rounded up (no half onions), mass and volume in a usable unit.
     static func purchasable(_ quantity: Double, unit: String?, name: String) -> Ingredient {
         if let known = unit.flatMap(KitchenUnit.init(recognizing:)) {

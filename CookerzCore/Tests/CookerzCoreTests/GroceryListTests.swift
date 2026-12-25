@@ -129,19 +129,69 @@ struct GroceryListTests {
 
     // MARK: Manual lines
 
-    @Test func manualLinesNeverMerge() {
+    @Test func manualLinesWithoutAmountKeepTheText() {
         var list = GroceryList()
-        let addedFlour = list.addManual("  flour ")
+        let added = list.addManual("  Dish Soap ")
         let addedBlank = list.addManual("   ")
-        #expect(addedFlour)
+        #expect(added)
         #expect(!addedBlank)
-        list.addManual("flour")
-        list.add([Ingredient(quantity: 1, name: "flour")], fromRecipe: cake, title: "Cake")
-        #expect(list.items.count == 3)
-        #expect(list.items[0].name == "flour")
+        #expect(list.items.map(\.name) == ["Dish Soap"])
         #expect(list.items[0].isManual)
         #expect(list.items[0].recipeTitles.isEmpty)
-        #expect(!list.items[2].isManual)
+        #expect(amount(list.items[0]) == nil)
+    }
+
+    @Test func manualLinesSplitOffTheAmount() {
+        var list = GroceryList()
+        list.addManual("2 onions")
+        list.addManual("500 g flour")
+        #expect(list.items.map(\.name) == ["onions", "flour"])
+        #expect(amount(list.items[0]) == "2")
+        #expect(amount(list.items[1]) == "500 g")
+    }
+
+    @Test func manualLinesMergeWithMatchingLines() {
+        var list = GroceryList()
+        list.add([Ingredient(quantity: 1, name: "onion")], fromRecipe: cake, title: "Cake")
+        list.addManual("2 onions")
+        list.addManual("flour")
+        list.add([Ingredient(quantity: 200, unit: "g", name: "flour")], fromRecipe: bread, title: "Bread")
+        list.addManual("flour")
+        #expect(list.items.count == 2)
+        #expect(list.items[0].name == "onion")
+        #expect(amount(list.items[0]) == "3")
+        #expect(amount(list.items[1]) == "200 g")
+        #expect(!list.items[1].isManual)
+
+        // Removing the recipe keeps what was typed by hand.
+        list.removeItems(fromRecipe: cake)
+        #expect(amount(list.items[0]) == "2")
+        #expect(list.items[0].isManual)
+    }
+
+    @Test func manualLinesDontMergeIntoCheckedLines() {
+        var list = GroceryList()
+        list.addManual("2 lemons")
+        list.toggle(list.items[0].id)
+        list.addManual("1 lemon")
+        #expect(list.items.count == 2)
+    }
+
+    @Test(arguments: [
+        ("2 onions", "onion ×2"),
+        ("3 tomatoes", "tomato ×3"),
+        ("2 berries", "berry ×2"),
+        ("3 eggs", "egg ×3"),
+        ("1 lemon", "lemon ×1"),
+        ("2 glass", "glass ×2"),
+        ("500 g flour", "500 g flour"),
+        ("dish soap", "dish soap"),
+    ])
+    func labels(_ typed: String, _ expected: String) {
+        var list = GroceryList()
+        list.addManual(typed)
+        let item = list.items[0]
+        #expect(item.label(.notInPantry, locale: Locale(identifier: "en_US")) == expected)
     }
 
     // MARK: Removing

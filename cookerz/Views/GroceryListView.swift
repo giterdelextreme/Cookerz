@@ -1,12 +1,12 @@
 import CookerzCore
 import SwiftUI
 
-/// The Groceries tab: a field to add lines by hand, then the list. Lines are checked off like
+/// The Groceries tab: a searchable list, with + to add lines by hand. Lines are checked off like
 /// recipe ingredients (grey, struck through) and slide to the bottom once checked.
 struct GroceryListView: View {
     @Environment(AppModel.self) private var model
-    @State private var newItem = ""
-    @FocusState private var isAddingItem: Bool
+    @State private var searchText = ""
+    @State private var isAddingItems = false
     @State private var isConfirmingClearAll = false
     @State private var isPuttingAway = false
     @State private var isShowingSettings = false
@@ -15,12 +15,6 @@ struct GroceryListView: View {
         NavigationStack {
             List {
                 Group {
-                    Section {
-                        TextField("Add Item", text: $newItem)
-                            .focused($isAddingItem)
-                            .submitLabel(.done)
-                            .onSubmit(addItem)
-                    }
                     let sections = sections
                     Section {
                         ForEach(sections.toBuy, id: \.item.id) { row($0) }
@@ -38,11 +32,16 @@ struct GroceryListView: View {
                     if model.groceries.items.isEmpty {
                         ContentUnavailableView(
                             "No Groceries", systemImage: "cart",
-                            description: Text("Add a recipe from its detail screen, or type an item above.")
+                            description: Text("Add a recipe from its detail screen, or tap + to add an item.")
                         )
                         .frame(maxWidth: .infinity) // centred on the Mac too
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
+                    } else if sections.toBuy.isEmpty, sections.inPantry.isEmpty, sections.checked.isEmpty {
+                        ContentUnavailableView.search(text: searchText)
+                            .frame(maxWidth: .infinity)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
                     }
                 }
                 .listRowFont()
@@ -51,13 +50,17 @@ struct GroceryListView: View {
             .readableWidth()
             .navigationTitle("Groceries")
             .refreshable { await model.syncFromDisk() }
-            .scrollDismissesKeyboard(.immediately)
+            .searchable(text: $searchText, prompt: "Search Groceries")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
+                    Button("Add Item", systemImage: "plus") { isAddingItems = true }
+                }
+                KeepAwakeToolbarItem()
+                ToolbarItem(placement: .secondaryAction) {
                     Button("Put Away", systemImage: "cabinet") { isPuttingAway = true }
                         .disabled(!model.groceries.items.contains(where: \.isChecked))
                 }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .secondaryAction) {
                     Button("Clear Checked", systemImage: "checkmark.circle.badge.xmark") {
                         withAnimation { model.removeCheckedGroceries() }
                     }
@@ -79,15 +82,14 @@ struct GroceryListView: View {
                     }
                     .disabled(model.groceries.items.isEmpty)
                 }
-                KeepAwakeToolbarItem()
                 SettingsToolbarItem(isPresented: $isShowingSettings)
-                ToolbarItem(placement: .keyboard) {
-                    Button("Done") { isAddingItem = false }
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
             }
             .sheet(isPresented: $isShowingSettings) {
                 SettingsView()
+            }
+            .sheet(isPresented: $isAddingItems) {
+                AddGroceryItemsSheet()
+                    .presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $isPuttingAway) {
                 PutAwaySheet(items: model.groceries.displayOrder.filter(\.isChecked), pantry: model.pantry)
@@ -104,9 +106,11 @@ struct GroceryListView: View {
     }
 
     /// Lines still to buy, lines the pantry fully covers, then checked lines; each with its pantry need
-    /// (worked out once per render, from the full need minus the pantry).
+    /// (worked out once per render, from the full need minus the pantry). Only lines matching the search.
     private var sections: (toBuy: [NeededItem], inPantry: [NeededItem], checked: [NeededItem]) {
-        let rows = model.groceries.displayOrder.map { NeededItem(item: $0, need: $0.need(given: model.pantry)) }
+        let rows = model.groceries.displayOrder
+            .filter { searchText.isEmpty || $0.name.localizedStandardContains(searchText) }
+            .map { NeededItem(item: $0, need: $0.need(given: model.pantry)) }
         return (
             rows.filter { !$0.item.isChecked && !$0.need.isCovered },
             rows.filter { !$0.item.isChecked && $0.need.isCovered },
@@ -122,15 +126,61 @@ struct GroceryListView: View {
                 }
             }
     }
+}
+
+/// Quick entry for hand-typed lines: the keyboard stays up so several can be typed in a row,
+/// and the ones added so far are listed underneath. Submitting an empty field closes the sheet.
+private struct AddGroceryItemsSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var newItem = ""
+    @State private var added: [String] = []
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        SheetNavigationStack {
+            Form {
+                Section {
+                    TextField("Item, e.g. 2 lemons", text: $newItem)
+                        .focused($isFocused)
+                        .submitLabel(.next)
+                        .onSubmit(addItem)
+                }
+                if !added.isEmpty {
+                    Section("Added") {
+                        ForEach(Array(added.enumerated()), id: \.offset) { _, line in
+                            Label(line, systemImage: "checkmark")
+                        }
+                    }
+                }
+            }
+            .listRowFont()
+            .navigationTitle("Add Items")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        // A line typed but not yet submitted is kept, not lost.
+                        _ = model.addGroceryItem(newItem)
+                        dismiss()
+                    }
+                }
+            }
+            .onAppear { isFocused = true }
+        }
+    }
 
     /// Adds the typed line and keeps the keyboard up for the next one.
-    /// Submitting an empty field closes the keyboard instead.
     private func addItem() {
+        let line = newItem.trimmingCharacters(in: .whitespacesAndNewlines)
         if model.addGroceryItem(newItem) {
+            withAnimation { added.insert(line, at: 0) }
             newItem = ""
-            isAddingItem = true
+            isFocused = true
         } else {
-            isAddingItem = false
+            dismiss()
         }
     }
 }
@@ -181,11 +231,9 @@ private struct GroceryRow: View {
         .accessibilityAction { withAnimation { toggle() } }
     }
 
-    /// "500 g flour", struck through when checked (same look as a checked recipe ingredient).
+    /// "500 g flour" or "onion ×2", struck through when checked (same look as a checked recipe ingredient).
     private var line: AttributedString {
-        var line = AttributedString()
-        if let amount = item.amountToBuy(need) { line += AttributedString(amount + " ") }
-        line += AttributedString(item.name)
+        var line = AttributedString(item.label(need))
         if item.isChecked { line.strikethroughStyle = .single }
         if need.isCovered { line.foregroundColor = .secondary }
         return line

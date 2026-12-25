@@ -37,7 +37,7 @@
       "name": "Products",
       "children": [
         { "path": "<PRODUCTS>/cookerz.app", "id": "E7B73C5130CE367A003253D9", "type": "wrapper.application", "index": false },
-        { "path": "<PRODUCTS>/CookerzSharz.appex", "id": "E71E334830DA8163007D8DE7", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "cookerz/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy", "platforms": [ "ios" ] } ] },
+        { "path": "<PRODUCTS>/CookerzSharz.appex", "id": "E71E334830DA8163007D8DE7", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "cookerz/copy/Embed Foundation Extensions", "platforms": [ "ios" ], "header-preservation": "remove-on-copy" } ] },
       ],
     },
   ],

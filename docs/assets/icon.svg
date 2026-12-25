@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#80396F"/>
+      <stop offset="1" stop-color="#3C1936"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="url(#bg)"/>
+  <!-- Steam -->
+  <g fill="none" stroke="#FF9A3C" stroke-width="40" stroke-linecap="round">
+    <path d="M392 396 C352 356 432 316 392 276 C362 246 392 220 392 220"/>
+    <path d="M512 380 C472 340 552 300 512 260 C482 230 512 196 512 196"/>
+    <path d="M632 396 C592 356 672 316 632 276 C602 246 632 220 632 220"/>
+  </g>
+  <!-- Pot -->
+  <g fill="#FFF6EC">
+    <rect x="472" y="430" width="80" height="44" rx="22"/>
+    <rect x="214" y="482" width="596" height="58" rx="29"/>
+    <rect x="150" y="572" width="140" height="52" rx="26"/>
+    <rect x="734" y="572" width="140" height="52" rx="26"/>
+    <path d="M258 556 H766 V700 C766 762 716 800 654 800 H370 C308 800 258 762 258 700 Z"/>
+  </g>
+</svg>

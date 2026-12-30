@@ -109,7 +109,9 @@ struct RecipeEditorView: View {
             if isProcessingPhoto {
                 ProgressView("Processing photo…")
             }
-            PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
+            // No `photoLibrary:`: the photo is read with `loadTransferable`, and passing `.shared()`
+            // opened the Photos library on the main thread (about 20 ms) every time the editor opened.
+            PhotosPicker(selection: $pickerItem, matching: .images) {
                 Label(photoPreview == nil ? "Choose Photo" : "Replace Photo", systemImage: "photo.on.rectangle")
             }
             #if os(iOS)
